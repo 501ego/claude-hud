@@ -1,6 +1,5 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as os from 'node:os';
 import { getHudPluginDir, getHomeDir } from './claude-config-dir.js';
 
 export type LineLayoutType = 'compact' | 'expanded';
@@ -136,8 +135,13 @@ export interface HudConfig {
     showCacheGlyph: boolean;
     showAutocompactMarker: boolean;
     showSparkline: boolean;
-    showApiEquivCost: boolean;
     showEffort: boolean;
+    /** Session name from stdin `session_name` (/rename or AI title) on the Session line */
+    showSessionName: boolean;
+    /** Lines added/removed this session, from stdin `cost.total_lines_*` */
+    showLinesChanged: boolean;
+    /** Open PR / MR badge next to the git branch, from stdin `pr` */
+    showPr: boolean;
     showCompactEta: boolean;
     showUsageForecast: boolean;
   };
@@ -202,8 +206,10 @@ export const DEFAULT_CONFIG: HudConfig = {
     showCacheGlyph: false,
     showAutocompactMarker: false,
     showSparkline: false,
-    showApiEquivCost: false,
     showEffort: false,
+    showSessionName: false,
+    showLinesChanged: false,
+    showPr: false,
     showCompactEta: false,
     showUsageForecast: true,
   },
@@ -437,8 +443,10 @@ export function mergeConfig(userConfig: Partial<HudConfig>): HudConfig {
     showCacheGlyph: typeof migrated.display?.showCacheGlyph === 'boolean' ? migrated.display.showCacheGlyph : DEFAULT_CONFIG.display.showCacheGlyph,
     showAutocompactMarker: typeof migrated.display?.showAutocompactMarker === 'boolean' ? migrated.display.showAutocompactMarker : DEFAULT_CONFIG.display.showAutocompactMarker,
     showSparkline: typeof migrated.display?.showSparkline === 'boolean' ? migrated.display.showSparkline : DEFAULT_CONFIG.display.showSparkline,
-    showApiEquivCost: typeof migrated.display?.showApiEquivCost === 'boolean' ? migrated.display.showApiEquivCost : DEFAULT_CONFIG.display.showApiEquivCost,
     showEffort: typeof migrated.display?.showEffort === 'boolean' ? migrated.display.showEffort : DEFAULT_CONFIG.display.showEffort,
+    showSessionName: typeof migrated.display?.showSessionName === 'boolean' ? migrated.display.showSessionName : DEFAULT_CONFIG.display.showSessionName,
+    showLinesChanged: typeof migrated.display?.showLinesChanged === 'boolean' ? migrated.display.showLinesChanged : DEFAULT_CONFIG.display.showLinesChanged,
+    showPr: typeof migrated.display?.showPr === 'boolean' ? migrated.display.showPr : DEFAULT_CONFIG.display.showPr,
     showCompactEta: typeof migrated.display?.showCompactEta === 'boolean' ? migrated.display.showCompactEta : DEFAULT_CONFIG.display.showCompactEta,
     showUsageForecast: typeof migrated.display?.showUsageForecast === 'boolean' ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast,
   };

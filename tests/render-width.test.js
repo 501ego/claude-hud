@@ -105,7 +105,7 @@ function withTerminal(columns, fn) {
 function captureRender(ctx) {
   const logs = [];
   const originalLog = console.log;
-  console.log = line => logs.push(line);
+  console.log = output => logs.push(...String(output).split('\n'));
   try {
     render(ctx);
   } finally {

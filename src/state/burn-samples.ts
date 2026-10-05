@@ -1,5 +1,4 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { getHudPluginDir, getHomeDir } from '../claude-config-dir.js';

@@ -31,7 +31,7 @@ export function renderToolsLine(ctx: RenderContext): string | null {
 
   const completedParts: string[] = [];
   for (const [name, count] of sortedTools) {
-    completedParts.push(`${toolsColor(name, colors)}${label(`×${count}`, colors)}`);
+    completedParts.push(`${toolsColor(name, colors)}${label(`× ${count}`, colors)}`);
   }
 
   if (completedParts.length > 0) {

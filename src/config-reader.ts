@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import * as os from 'os';
 import { createHash } from 'node:crypto';
 import { createDebug } from './debug.js';
 import { getClaudeConfigDir, getClaudeConfigJsonPath, getHudPluginDir, getHomeDir } from './claude-config-dir.js';
@@ -65,15 +64,20 @@ function getDisabledMcpServers(filePath: string, key: DisabledMcpKey): Set<strin
   return new Set();
 }
 
-function countMcpServersInFile(filePath: string, excludeFrom?: string): number {
-  const servers = getMcpServerNames(filePath);
-  if (excludeFrom) {
-    const exclude = getMcpServerNames(excludeFrom);
-    for (const name of exclude) {
-      servers.delete(name);
+/**
+ * Count configured handlers, not event keys: `{ "Stop": [] }` is zero hooks and
+ * one matcher group holding two commands is two.
+ */
+function countHookHandlers(hooks: Record<string, unknown>): number {
+  let count = 0;
+  for (const groups of Object.values(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups) {
+      const handlers = (group as { hooks?: unknown } | null)?.hooks;
+      if (Array.isArray(handlers)) count += handlers.length;
     }
   }
-  return servers.size;
+  return count;
 }
 
 function countHooksInFile(filePath: string): number {
@@ -82,7 +86,7 @@ function countHooksInFile(filePath: string): number {
     const content = fs.readFileSync(filePath, 'utf8');
     const config = JSON.parse(content);
     if (config.hooks && typeof config.hooks === 'object') {
-      return Object.keys(config.hooks).length;
+      return countHookHandlers(config.hooks as Record<string, unknown>);
     }
   } catch (error) {
     debug(`Failed to read hooks from ${filePath}:`, error);

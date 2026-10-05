@@ -103,8 +103,13 @@ export interface HudConfig {
         showCacheGlyph: boolean;
         showAutocompactMarker: boolean;
         showSparkline: boolean;
-        showApiEquivCost: boolean;
         showEffort: boolean;
+        /** Session name from stdin `session_name` (/rename or AI title) on the Session line */
+        showSessionName: boolean;
+        /** Lines added/removed this session, from stdin `cost.total_lines_*` */
+        showLinesChanged: boolean;
+        /** Open PR / MR badge next to the git branch, from stdin `pr` */
+        showPr: boolean;
         showCompactEta: boolean;
         showUsageForecast: boolean;
     };

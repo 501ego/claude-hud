@@ -1,5 +1,6 @@
 import type { RenderContext, AgentEntry } from '../types.js';
 import { yellow, green, magenta, label } from './colors.js';
+import { modelLabel } from './format.js';
 
 const MAX_RECENT_COMPLETED = 2;
 const MAX_AGENTS_SHOWN = 3;
@@ -51,7 +52,9 @@ function formatAgent(
 ): string {
   const statusIcon = getStatusIcon(agent.status);
   const type = magenta(agent.type);
-  const model = agent.model ? label(`[${agent.model}]`, colors) : '';
+  // Resolved ids (claude-opus-5-5[1m]) get a short label; aliases (haiku) stay as typed.
+  const modelText = agent.model?.startsWith('claude-') ? modelLabel(agent.model) : agent.model;
+  const model = modelText ? label(`[${modelText}]`, colors) : '';
   const desc = agent.description
     ? label(`: ${truncateDesc(agent.description)}`, colors)
     : '';

@@ -146,14 +146,20 @@ def play_sound(sound_file: str | None = None) -> None:
                "Add-Type -AssemblyName System.Media; [System.Media.SystemSounds]::Asterisk.Play(); Start-Sleep -Milliseconds 500")
 
 
-def warp_notify(message: str) -> None:
-    sys.stdout.write(f"\x1b]9;{message}\x1b\\\\")
+def _write_terminal(text: str) -> None:
+    # sys.stdout is None under pythonw (the scheduled Windows task).
+    if sys.stdout is None:
+        return
+    sys.stdout.write(text)
     sys.stdout.flush()
+
+
+def warp_notify(message: str) -> None:
+    _write_terminal(f"\x1b]9;{message}\x1b\\\\")
 
 
 def terminal_bell() -> None:
-    sys.stdout.write("\a")
-    sys.stdout.flush()
+    _write_terminal("\a")
 
 
 def fire(methods: list, title: str, body: str, sound_file: str | None = None) -> None:
@@ -206,11 +212,13 @@ def schedule_reset_task(key: str, reset_at: datetime, minutes_before: int) -> No
 
     # Use the script itself to fire the notification, ensuring state is updated
     this_script = Path(__file__).resolve()
+    # CREATE_NO_WINDOW (0x08000000) exists only on Windows; POSIX Popen rejects it.
+    no_window = "creationflags=0x08000000, " if OS == "Windows" else ""
     inline = (
         f"import time, subprocess, sys\n"
         f"time.sleep({secs})\n"
         f"subprocess.Popen([sys.executable, {repr(str(this_script))}], "
-        f"creationflags=0x08000000, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"{no_window}stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
     )
 
     kwargs: dict = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -221,6 +229,19 @@ def schedule_reset_task(key: str, reset_at: datetime, minutes_before: int) -> No
     pids = load_json(PID_FILE)
     pids[key] = proc.pid
     save_json(PID_FILE, pids)
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        if OS == "Windows":
+            r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"],
+                               capture_output=True, text=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+            return str(pid) in r.stdout
+        os.kill(pid, 0)
+        return True
+    except Exception:
+        return False
 
 
 def unschedule_reset_task(key: str) -> None:
@@ -322,18 +343,8 @@ def main() -> None:
                 schedule_reset_task(key, reset_at, minutes_before)
             elif notified.get(exhausted_key) and not notified.get(notified_key) and now.timestamp() < trigger_ts:
                 # Was exhausted, reset not yet fired — re-arm if no live process (e.g. after restart)
-                pids = load_json(PID_FILE)
-                pid  = pids.get(key)
-                alive = False
-                if pid:
-                    try:
-                        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"],
-                                           capture_output=True, text=True,
-                                           creationflags=subprocess.CREATE_NO_WINDOW)
-                        alive = str(pid) in r.stdout
-                    except Exception:
-                        pass
-                if not alive:
+                pid = load_json(PID_FILE).get(key)
+                if not (pid and _pid_alive(pid)):
                     schedule_reset_task(key, reset_at, minutes_before)
 
             # Fire reset alert only if armed AND reset time reached AND not already fired AND not in the same run we armed

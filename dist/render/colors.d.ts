@@ -6,7 +6,6 @@ export declare function red(text: string): string;
 export declare function cyan(text: string): string;
 export declare function magenta(text: string): string;
 export declare function dim(text: string): string;
-export declare function claudeOrange(text: string): string;
 export declare function model(text: string, colors?: Partial<HudColorOverrides>): string;
 export declare function project(text: string, colors?: Partial<HudColorOverrides>): string;
 export declare function git(text: string, colors?: Partial<HudColorOverrides>): string;
@@ -19,7 +18,6 @@ export declare function critical(text: string, colors?: Partial<HudColorOverride
 export declare function getContextColor(percent: number, colors?: Partial<HudColorOverrides>): string;
 export declare function getQuotaColor(percent: number, colors?: Partial<HudColorOverrides>): string;
 export declare function quotaBar(percent: number, width?: number, colors?: Partial<HudColorOverrides>): string;
-export declare function quotaHeatBar(percent: number, width?: number, colors?: Partial<HudColorOverrides>): string;
 export declare function quotaBrailleBar(percent: number, width?: number, colors?: Partial<HudColorOverrides>): string;
 export declare function effortCurve(level: string | null | undefined): string;
 export declare function coloredBar(percent: number, width?: number, colors?: Partial<HudColorOverrides>): string;

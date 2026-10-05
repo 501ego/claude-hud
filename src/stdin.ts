@@ -1,10 +1,11 @@
-import type { StdinData, UsageData } from './types.js';
+import type { StdinData, UsageData, SpendLimitData } from './types.js';
 import type { ModelFormatMode } from './config.js';
 import { AUTOCOMPACT_BUFFER_PERCENT } from './constants.js';
 
-type StdinStream = Pick<NodeJS.ReadStream, 'setEncoding' | 'on' | 'off' | 'pause'> & {
-  isTTY?: boolean;
-};
+type StdinStream = Pick<NodeJS.ReadStream, 'setEncoding' | 'on' | 'off' | 'pause'> &
+  Partial<Pick<NodeJS.ReadStream, 'destroy'>> & {
+    isTTY?: boolean;
+  };
 
 type ReadStdinOptions = {
   firstByteTimeoutMs?: number;
@@ -54,6 +55,7 @@ export async function readStdin(
       stream.off('end', onEnd);
       stream.off('error', onError);
       stream.pause();
+      stream.destroy?.();
     };
 
     const finish = (value: StdinData | null): void => {
@@ -243,7 +245,8 @@ export function getUsageFromStdin(stdin: StdinData): UsageData | null {
 
   const fiveHour = parseRateLimitPercent(rateLimits.five_hour?.used_percentage);
   const sevenDay = parseRateLimitPercent(rateLimits.seven_day?.used_percentage);
-  if (fiveHour === null && sevenDay === null) {
+  const spend = parseSpendLimit(rateLimits.spend_limit);
+  if (fiveHour === null && sevenDay === null && !spend) {
     return null;
   }
 
@@ -252,6 +255,26 @@ export function getUsageFromStdin(stdin: StdinData): UsageData | null {
     sevenDay,
     fiveHourResetAt: parseRateLimitResetAt(rateLimits.five_hour?.resets_at),
     sevenDayResetAt: parseRateLimitResetAt(rateLimits.seven_day?.resets_at),
+    ...(spend ? { spend } : {}),
+  };
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Spend percent can exceed 100 once the limit is passed, so it is not clamped to 100. */
+function parseSpendLimit(raw: NonNullable<StdinData['rate_limits']>['spend_limit']): SpendLimitData | null {
+  const percent = finiteOrNull(raw?.used_percentage);
+  if (!raw || percent === null) {
+    return null;
+  }
+  return {
+    percent: Math.max(0, Math.round(percent)),
+    resetAt: parseRateLimitResetAt(raw.resets_at),
+    usedUsd: finiteOrNull(raw.used_usd),
+    limitUsd: finiteOrNull(raw.limit_usd),
+    period: typeof raw.period === 'string' && raw.period ? raw.period : null,
   };
 }
 

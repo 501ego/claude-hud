@@ -1,0 +1,275 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile, mkdir, utimes, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { getGitStatus, parsePorcelainV2 } from '../dist/git.js';
+import { lookupRateInfo, getReportedCost } from '../dist/pricing.js';
+import { getUsageFromStdin } from '../dist/stdin.js';
+import { renderUsageLine } from '../dist/render/lines/usage.js';
+import { renderProjectLine } from '../dist/render/lines/project.js';
+import { renderSessionStatsLine } from '../dist/render/lines/session.js';
+import { buildCacheGlyph } from '../dist/render/session-line.js';
+import { parseTranscript } from '../dist/transcript.js';
+import { countConfigs } from '../dist/config-reader.js';
+import { sweepStaleCaches } from '../dist/state/cache-sweep.js';
+import { mergeConfig } from '../dist/config.js';
+
+const strip = (s) => (s ?? '').replace(/\x1b\[[0-9;]*m/g, '').replace(/\x1b\]8;;[^\x1b]*\x1b\\/g, '');
+
+function gitInit(dir) {
+  execFileSync('git', ['init', '-b', 'main'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@test.com'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir, stdio: 'ignore' });
+}
+
+async function withTempDir(prefix, fn) {
+  const dir = await mkdtemp(path.join(tmpdir(), prefix));
+  try {
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function withConfigDir(fn) {
+  return withTempDir('claude-hud-cfg-', async (dir) => {
+    const previous = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = dir;
+    try {
+      return await fn(dir);
+    } finally {
+      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = previous;
+    }
+  });
+}
+
+function renderCtx(stdin, display = {}, extra = {}) {
+  return {
+    stdin,
+    transcript: { tools: [], agents: [], todos: [] },
+    sessionDuration: '',
+    gitStatus: null,
+    usageData: null,
+    terminalWidth: 200,
+    config: mergeConfig({ display }),
+    ...extra,
+  };
+}
+
+// --- git ---
+
+test('getGitStatus reports the branch of a repo with no commits yet', async () => {
+  await withTempDir('claude-hud-unborn-', async (dir) => {
+    gitInit(dir);
+    await writeFile(path.join(dir, 'a.txt'), 'x');
+    const result = await getGitStatus(dir);
+    assert.equal(result?.branch, 'main');
+    assert.equal(result?.isDirty, true);
+    assert.equal(result?.fileStats?.untracked, 1);
+    assert.equal(result?.lineDiff, undefined);
+  });
+});
+
+test('getGitStatus builds branchUrl from stdin repo identity without an origin remote', async () => {
+  await withTempDir('claude-hud-repo-', async (dir) => {
+    gitInit(dir);
+    execFileSync('git', ['commit', '--allow-empty', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+    const result = await getGitStatus(dir, { repo: { host: 'gitlab.com', owner: 'group/sub', name: 'svc' } });
+    assert.equal(result?.branchUrl, 'https://gitlab.com/group/sub/svc/tree/main');
+  });
+});
+
+test('getGitStatus skips line diffs when numstat is off', async () => {
+  await withTempDir('claude-hud-numstat-', async (dir) => {
+    gitInit(dir);
+    await writeFile(path.join(dir, 'f.txt'), 'one\n');
+    execFileSync('git', ['add', 'f.txt'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'add'], { cwd: dir, stdio: 'ignore' });
+    await writeFile(path.join(dir, 'f.txt'), 'two\n');
+    const result = await getGitStatus(dir, { numstat: false });
+    assert.equal(result?.fileStats?.modified, 1);
+    assert.equal(result?.lineDiff, undefined);
+  });
+});
+
+test('parsePorcelainV2 reads ahead/behind, renames, detached HEAD and paths with spaces', () => {
+  const output = [
+    '# branch.oid 0123456789abcdef0123456789abcdef01234567',
+    '# branch.head (detached)',
+    '# branch.ab +3 -2',
+    '1 .M N... 100644 100644 100644 aaa bbb dir/my file.ts',
+    '2 R. N... 100644 100644 100644 aaa bbb R100 new name.ts',
+    'old name.ts',
+    '? scratch.txt',
+    '',
+  ].join('\0');
+  const result = parsePorcelainV2(output);
+  assert.equal(result.branch, '0123456');
+  assert.equal(result.onBranch, false);
+  assert.equal(result.ahead, 3);
+  assert.equal(result.behind, 2);
+  assert.equal(result.fileStats?.modified, 2);
+  assert.equal(result.fileStats?.untracked, 1);
+  assert.deepEqual(result.fileStats?.trackedFiles.map((f) => f.fullPath), ['dir/my file.ts', 'new name.ts']);
+});
+
+// --- pricing ---
+
+test('lookupRateInfo uses current 5.x list prices', () => {
+  assert.deepEqual(lookupRateInfo('claude-opus-5-5').rate, { inputPerMTok: 4, outputPerMTok: 20, cacheReadPerMTok: 0.2, cacheWritePerMTok: 5 });
+  assert.equal(lookupRateInfo('claude-sonnet-5-5').rate.inputPerMTok, 2);
+  assert.equal(lookupRateInfo('claude-fable-5-1').rate.cacheReadPerMTok, 0.25);
+  assert.equal(lookupRateInfo('claude-fable-5').rate.cacheReadPerMTok, 1.0);
+  assert.equal(lookupRateInfo('claude-opus-5-5').known, true);
+});
+
+test('lookupRateInfo marks a family-name guess as not known', () => {
+  const info = lookupRateInfo('Opus (1M context)');
+  assert.equal(info.known, false);
+  assert.equal(info.rate.inputPerMTok, 4);
+});
+
+test('getReportedCost returns the stdin session cost or null', () => {
+  assert.equal(getReportedCost({ cost: { total_cost_usd: 1.25 } }), 1.25);
+  assert.equal(getReportedCost({ cost: { total_cost_usd: null } }), null);
+  assert.equal(getReportedCost({}), null);
+});
+
+// --- spend limit ---
+
+test('getUsageFromStdin parses a gateway spend limit, allowing over 100%', () => {
+  const usage = getUsageFromStdin({
+    rate_limits: { spend_limit: { used_percentage: 104.6, resets_at: 1740787200, used_usd: 523.4, limit_usd: 500, period: 'monthly' } },
+  });
+  assert.equal(usage?.fiveHour, null);
+  assert.equal(usage?.spend?.percent, 105);
+  assert.equal(usage?.spend?.limitUsd, 500);
+  assert.equal(usage?.spend?.period, 'monthly');
+});
+
+test('renderUsageLine appends the spend segment with dollar amounts', () => {
+  const stdin = { rate_limits: { five_hour: { used_percentage: 40 }, spend_limit: { used_percentage: 62.8, used_usd: 314.12, limit_usd: 500 } } };
+  const ctx = renderCtx(stdin);
+  ctx.usageData = getUsageFromStdin(stdin);
+  const line = strip(renderUsageLine(ctx));
+  assert.ok(line.includes('[5h]'), line);
+  assert.ok(line.includes('[$]'), line);
+  assert.ok(line.includes('63%'), line);
+  assert.ok(line.includes('$314/$500'), line);
+});
+
+test('renderUsageLine shows spend alone when no subscription windows exist', () => {
+  const stdin = { rate_limits: { spend_limit: { used_percentage: 10 } } };
+  const ctx = renderCtx(stdin);
+  ctx.usageData = getUsageFromStdin(stdin);
+  const line = strip(renderUsageLine(ctx));
+  assert.ok(line.startsWith('[$]'), line);
+  assert.ok(!line.includes('$/'), line);
+});
+
+// --- PR badge, session name, lines changed, prompt cache ---
+
+test('renderProjectLine shows a linked PR badge when showPr is on', () => {
+  const stdin = { cwd: 'C:/work/app', pr: { number: 1234, url: 'https://github.com/o/r/pull/1234', review_state: 'approved' } };
+  const raw = renderProjectLine(renderCtx(stdin, { showPr: true }));
+  assert.ok(strip(raw).includes('#1234 \u2713'), strip(raw));
+  assert.ok(raw.includes('https://github.com/o/r/pull/1234'));
+  assert.ok(!strip(renderProjectLine(renderCtx(stdin))).includes('#1234'));
+});
+
+test('renderProjectLine marks a GitLab merge request with !', () => {
+  const stdin = { cwd: '/w/app', pr: { number: 7, kind: 'mr' } };
+  assert.ok(strip(renderProjectLine(renderCtx(stdin, { showPr: true }))).includes('!7'));
+});
+
+test('renderProjectLine links the project with an RFC 8089 file URL', () => {
+  const raw = renderProjectLine(renderCtx({ cwd: process.cwd() }));
+  assert.ok(raw.includes('file:///') || raw.includes('file://' + process.cwd()), raw);
+  assert.ok(!raw.includes('file://C:\\'), raw);
+});
+
+test('renderSessionStatsLine shows session name, reported cost and lines changed', () => {
+  const ctx = renderCtx(
+    { session_name: 'fix login', cost: { total_cost_usd: 2.5, total_lines_added: 156, total_lines_removed: 23 } },
+    { showSessionName: true, showLinesChanged: true, showCost: true },
+    { transcript: { tools: [], agents: [], todos: [], modelUsage: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 10, cacheCreationTokens: 0, cacheReadTokens: 0 } } } },
+  );
+  const line = strip(renderSessionStatsLine(ctx));
+  assert.ok(line.includes('fix login'), line);
+  assert.ok(line.includes('tok $2.50'), line);
+  assert.ok(!line.includes('\u2248'), line);
+  assert.ok(line.includes('+156 -23'), line);
+});
+
+test('buildCacheGlyph prefers session prompt_cache stats over the last call', () => {
+  const lastCallCold = { cache_read_input_tokens: 0, input_tokens: 1000 };
+  assert.equal(buildCacheGlyph({ stdin: { prompt_cache: { warm: true, hit_ratio: 0.91 }, context_window: { current_usage: lastCallCold } } }, true), '');
+  assert.equal(buildCacheGlyph({ stdin: { prompt_cache: { warm: true, hit_ratio: 0.6 } } }, true), ' \u25d1 ');
+  assert.equal(buildCacheGlyph({ stdin: { prompt_cache: { warm: false, hit_ratio: 0.99 } } }, true), ' \u25cb ');
+});
+
+// --- transcript ---
+
+test('parseTranscript takes the agent model from toolUseResult.resolvedModel', async () => {
+  await withConfigDir(async (dir) => {
+    const transcriptPath = path.join(dir, 't.jsonl');
+    const lines = [
+      { type: 'assistant', timestamp: '2026-10-05T10:00:00Z', message: { content: [{ type: 'tool_use', id: 'a1', name: 'Agent', input: { subagent_type: 'auditor', model: 'sonnet' } }] } },
+      { type: 'user', timestamp: '2026-10-05T10:00:01Z', toolUseResult: { resolvedModel: 'claude-sonnet-5-5' }, message: { content: [{ type: 'tool_result', tool_use_id: 'a1' }] } },
+    ];
+    await writeFile(transcriptPath, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const result = await parseTranscript(transcriptPath);
+    assert.equal(result.agents[0]?.model, 'claude-sonnet-5-5');
+  });
+});
+
+// --- config counts ---
+
+test('countConfigs counts hook handlers, not event keys', async () => {
+  await withConfigDir(async (dir) => {
+    await writeFile(path.join(dir, 'settings.json'), JSON.stringify({
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'a' }, { type: 'command', command: 'b' }] }],
+        Stop: [],
+      },
+    }));
+    const counts = await countConfigs(undefined);
+    assert.equal(counts.hooksCount, 2);
+  });
+});
+
+// --- cache sweep ---
+
+test('sweepStaleCaches removes stale config-cache files and orphaned tmp files', async () => {
+  await withConfigDir(async (dir) => {
+    const hudDir = path.join(dir, 'plugins', 'claude-hud');
+    await mkdir(path.join(hudDir, 'config-cache'), { recursive: true });
+    const stale = path.join(hudDir, 'config-cache', 'old.json');
+    const orphan = path.join(hudDir, 'usage-state.json.1234.tmp');
+    const fresh = path.join(hudDir, 'usage-state.json.5678.tmp');
+    await writeFile(stale, '{}');
+    await writeFile(orphan, '{}');
+    await writeFile(fresh, '{}');
+    const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    await utimes(stale, old, old);
+    await utimes(orphan, old, old);
+
+    sweepStaleCaches();
+
+    assert.deepEqual(await readdir(path.join(hudDir, 'config-cache')), []);
+    const rootFiles = await readdir(hudDir);
+    assert.ok(!rootFiles.includes('usage-state.json.1234.tmp'));
+    assert.ok(rootFiles.includes('usage-state.json.5678.tmp'));
+  });
+});
+
+test('renderAgentsLine shortens resolved model ids and keeps aliases', async () => {
+  const { renderAgentsLine } = await import('../dist/render/agents-line.js');
+  const agent = (id, model) => ({ id, type: 'auditor', model, status: 'running', startTime: new Date() });
+  const line = strip(renderAgentsLine({ transcript: { agents: [agent('a', 'claude-opus-5-5[1m]'), agent('b', 'haiku')] }, config: {} }));
+  assert.ok(line.includes('[Opus 5.5]'), line);
+  assert.ok(line.includes('[haiku]'), line);
+});

@@ -65,9 +65,6 @@ export function magenta(text) {
 export function dim(text) {
     return colorize(text, DIM);
 }
-export function claudeOrange(text) {
-    return colorize(text, CLAUDE_ORANGE);
-}
 export function model(text, colors) {
     return withOverride(text, colors?.model, CYAN);
 }
@@ -116,24 +113,6 @@ export function quotaBar(percent, width = 10, colors) {
     const empty = safeWidth - filled;
     const color = getQuotaColor(safePercent, colors);
     return `${color}${'█'.repeat(filled)}${DIM}${'░'.repeat(empty)}${RESET}`;
-}
-const EIGHTH_BLOCKS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉'];
-export function quotaHeatBar(percent, width = 10, colors) {
-    const safeWidth = Number.isFinite(width) ? Math.max(2, Math.round(width)) : 2;
-    const inner = safeWidth - 2;
-    const safePercent = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;
-    const color = getQuotaColor(safePercent, colors);
-    const eighths = Math.round((safePercent / 100) * inner * 8);
-    const full = Math.min(inner, Math.floor(eighths / 8));
-    let cells = '█'.repeat(full);
-    let used = full;
-    const remainder = eighths % 8;
-    if (used < inner && remainder > 0) {
-        cells += EIGHTH_BLOCKS[remainder];
-        used += 1;
-    }
-    const pad = ' '.repeat(inner - used);
-    return `${color}▕${cells}${pad}▏${RESET}`;
 }
 export function quotaBrailleBar(percent, width = 8, colors) {
     const safeWidth = Number.isFinite(width) ? Math.max(1, Math.round(width)) : 1;

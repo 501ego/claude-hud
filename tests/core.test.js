@@ -894,7 +894,7 @@ test('countConfigs honors project and global config locations', async () => {
     await writeFile(path.join(homeDir, '.claude', 'rules', 'nested', 'rule-nested.md'), '# rule nested', 'utf8');
     await writeFile(
       path.join(homeDir, '.claude', 'settings.json'),
-      JSON.stringify({ mcpServers: { one: {} }, hooks: { onStart: {} } }),
+      JSON.stringify({ mcpServers: { one: {} }, hooks: { onStart: [{ hooks: [{ type: 'command', command: 'x' }] }]  } }),
       'utf8'
     );
     await writeFile(path.join(homeDir, '.claude.json'), '{bad json', 'utf8');
@@ -907,7 +907,7 @@ test('countConfigs honors project and global config locations', async () => {
     await writeFile(path.join(projectDir, '.claude', 'rules', 'rule2.md'), '# rule2', 'utf8');
     await writeFile(
       path.join(projectDir, '.claude', 'settings.json'),
-      JSON.stringify({ mcpServers: { two: {}, three: {} }, hooks: { onStop: {} } }),
+      JSON.stringify({ mcpServers: { two: {}, three: {} }, hooks: { onStop: [{ hooks: [{ type: 'command', command: 'x' }] }]  } }),
       'utf8'
     );
     await writeFile(path.join(projectDir, '.claude', 'settings.local.json'), '{bad json', 'utf8');
@@ -975,7 +975,7 @@ test('countConfigs uses CLAUDE_CONFIG_DIR and matching .json sidecar for user sc
     await writeFile(path.join(homeDir, '.claude', 'rules', 'rule.md'), '# default rule', 'utf8');
     await writeFile(
       path.join(homeDir, '.claude', 'settings.json'),
-      JSON.stringify({ mcpServers: { defaultA: {} }, hooks: { onDefault: {} } }),
+      JSON.stringify({ mcpServers: { defaultA: {} }, hooks: { onDefault: [{ hooks: [{ type: 'command', command: 'x' }] }]  } }),
       'utf8'
     );
     await writeFile(path.join(homeDir, '.claude.json'), JSON.stringify({ disabledMcpServers: ['defaultA'] }), 'utf8');
@@ -987,7 +987,7 @@ test('countConfigs uses CLAUDE_CONFIG_DIR and matching .json sidecar for user sc
       path.join(customConfigDir, 'settings.json'),
       JSON.stringify({
         mcpServers: { customA: {}, customB: {} },
-        hooks: { onStart: {}, onStop: {} },
+        hooks: { onStart: [{ hooks: [{ type: 'command', command: 'x' }] }], onStop: [{ hooks: [{ type: 'command', command: 'x' }] }]  },
       }),
       'utf8'
     );
@@ -1024,7 +1024,7 @@ test('countConfigs still counts project .claude when cwd is home and CLAUDE_CONF
     await writeFile(path.join(customConfigDir, 'rules', 'user-rule.md'), '# user rule', 'utf8');
     await writeFile(
       path.join(customConfigDir, 'settings.json'),
-      JSON.stringify({ mcpServers: { userServer: {} }, hooks: { onUser: {} } }),
+      JSON.stringify({ mcpServers: { userServer: {} }, hooks: { onUser: [{ hooks: [{ type: 'command', command: 'x' }] }]  } }),
       'utf8'
     );
 
@@ -1034,7 +1034,7 @@ test('countConfigs still counts project .claude when cwd is home and CLAUDE_CONF
     await writeFile(path.join(homeDir, '.claude', 'rules', 'project-rule.md'), '# project rule', 'utf8');
     await writeFile(
       path.join(homeDir, '.claude', 'settings.json'),
-      JSON.stringify({ mcpServers: { projectServer: {} }, hooks: { onProject: {} } }),
+      JSON.stringify({ mcpServers: { projectServer: {} }, hooks: { onProject: [{ hooks: [{ type: 'command', command: 'x' }] }]  } }),
       'utf8'
     );
 
@@ -1062,7 +1062,7 @@ test('countConfigs avoids home cwd double-counting across counters and keeps CLA
     await writeFile(path.join(homeDir, '.claude', 'rules', 'rule.md'), '# rule', 'utf8');
     await writeFile(
       path.join(homeDir, '.claude', 'settings.json'),
-      JSON.stringify({ mcpServers: { one: {} }, hooks: { onStart: {} } }),
+      JSON.stringify({ mcpServers: { one: {} }, hooks: { onStart: [{ hooks: [{ type: 'command', command: 'x' }] }]  } }),
       'utf8'
     );
 
@@ -1653,7 +1653,7 @@ test('countConfigs cache: first invocation without cache dir', async () => {
     await writeFile(path.join(homeDir, '.claude', 'CLAUDE.md'), 'global', 'utf8');
     await writeFile(
       path.join(homeDir, '.claude', 'settings.json'),
-      JSON.stringify({ mcpServers: { s1: {} }, hooks: { onStart: {} } }),
+      JSON.stringify({ mcpServers: { s1: {} }, hooks: { onStart: [{ hooks: [{ type: 'command', command: 'x' }] }]  } }),
       'utf8'
     );
 

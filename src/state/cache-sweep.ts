@@ -4,12 +4,33 @@ import { getHudPluginDir, getHomeDir } from '../claude-config-dir.js';
 
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const CACHE_DIRS = ['transcript-cache', 'burn-samples', 'trend-samples', 'git-cache'];
+const TMP_MAX_AGE_MS = 60 * 60 * 1000;
+const CACHE_DIRS = ['transcript-cache', 'burn-samples', 'trend-samples', 'git-cache', 'config-cache'];
+const ORPHAN_TMP_PATTERN = /\.\d+\.tmp$/;
+
+function unlinkIfOlder(filePath: string, now: number, maxAgeMs: number): void {
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.isFile() && now - stat.mtimeMs > maxAgeMs) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+  }
+}
+
+function listDir(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Opportunistic cleanup: cache files accumulate one hashed file per
  * session/cwd forever. At most once per hour, delete files untouched for
- * more than a week. Cheap and entirely best-effort.
+ * more than a week, plus `<state>.<pid>.tmp` files a killed process left in
+ * the plugin dir. Cheap and entirely best-effort.
  */
 export function sweepStaleCaches(): void {
   try {
@@ -28,21 +49,14 @@ export function sweepStaleCaches(): void {
 
     for (const sub of CACHE_DIRS) {
       const subDir = path.join(dir, sub);
-      let entries: string[];
-      try {
-        entries = fs.readdirSync(subDir);
-      } catch {
-        continue;
+      for (const name of listDir(subDir)) {
+        unlinkIfOlder(path.join(subDir, name), now, MAX_AGE_MS);
       }
-      for (const name of entries) {
-        const filePath = path.join(subDir, name);
-        try {
-          const stat = fs.statSync(filePath);
-          if (stat.isFile() && now - stat.mtimeMs > MAX_AGE_MS) {
-            fs.unlinkSync(filePath);
-          }
-        } catch {
-        }
+    }
+
+    for (const name of listDir(dir)) {
+      if (ORPHAN_TMP_PATTERN.test(name)) {
+        unlinkIfOlder(path.join(dir, name), now, TMP_MAX_AGE_MS);
       }
     }
   } catch {

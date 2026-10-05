@@ -1,102 +1,151 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
-export async function getGitStatus(cwd) {
+const STATUS_TIMEOUT_MS = 1000;
+const NUMSTAT_TIMEOUT_MS = 2000;
+const SHORT_SHA_LENGTH = 7;
+function runGit(cwd, args, timeout) {
+    return execFileAsync('git', args, { cwd, timeout, encoding: 'utf8', windowsHide: true });
+}
+/**
+ * One `git status --porcelain=v2 --branch` call yields branch, ahead/behind and
+ * file states, replacing the former rev-parse + status + rev-list chain. It also
+ * works on an unborn branch (fresh `git init`), where `rev-parse HEAD` fails.
+ */
+export async function getGitStatus(cwd, options = {}) {
     if (!cwd)
         return null;
+    const repoUrl = repoBaseUrl(options.repo);
+    const remotePromise = repoUrl ? Promise.resolve(repoUrl) : readOriginBaseUrl(cwd);
+    let statusOut;
     try {
-        const { stdout: branchOut } = await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, timeout: 1000, encoding: 'utf8' });
-        const branch = branchOut.trim();
-        if (!branch)
-            return null;
-        let isDirty = false;
-        let fileStats;
-        let lineDiff;
-        try {
-            const { stdout: statusOut } = await execFileAsync('git', ['--no-optional-locks', 'status', '--porcelain'], { cwd, timeout: 1000, encoding: 'utf8' });
-            const trimmed = statusOut.trim();
-            isDirty = trimmed.length > 0;
-            if (isDirty) {
-                fileStats = parseFileStats(trimmed);
-            }
-        }
-        catch {
-        }
-        if (isDirty) {
-            try {
-                const { stdout: numstatOut } = await execFileAsync('git', ['diff', '--numstat', 'HEAD'], { cwd, timeout: 2000, encoding: 'utf8' });
-                const { totalDiff, perFileDiff } = parseNumstat(numstatOut);
-                lineDiff = totalDiff;
-                if (fileStats) {
-                    applyLineDiffsToFiles(fileStats.trackedFiles, perFileDiff);
-                }
-            }
-            catch {
-            }
-        }
-        let ahead = 0;
-        let behind = 0;
-        try {
-            const { stdout: revOut } = await execFileAsync('git', ['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], { cwd, timeout: 1000, encoding: 'utf8' });
-            const parts = revOut.trim().split(/\s+/);
-            if (parts.length === 2) {
-                behind = parseInt(parts[0], 10) || 0;
-                ahead = parseInt(parts[1], 10) || 0;
-            }
-        }
-        catch {
-        }
-        let branchUrl;
-        try {
-            const { stdout: remoteOut } = await execFileAsync('git', ['remote', 'get-url', 'origin'], { cwd, timeout: 1000, encoding: 'utf8' });
-            const remote = remoteOut.trim();
-            const httpsBase = remote
-                .replace(/^git@([^:]+):/, 'https://$1/')
-                .replace(/\.git$/, '');
-            if (httpsBase.startsWith('https://')) {
-                branchUrl = `${httpsBase}/tree/${branch}`;
-            }
-        }
-        catch {
-        }
-        return { branch, isDirty, ahead, behind, fileStats, lineDiff, branchUrl };
+        ({ stdout: statusOut } = await runGit(cwd, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '-z'], STATUS_TIMEOUT_MS));
+    }
+    catch {
+        return null;
+    }
+    const parsed = parsePorcelainV2(statusOut);
+    if (!parsed.branch)
+        return null;
+    const isDirty = parsed.fileStats !== undefined;
+    let lineDiff;
+    if (isDirty && (options.numstat ?? true) && parsed.hasCommits) {
+        lineDiff = await readLineDiffs(cwd, parsed.fileStats);
+    }
+    const baseUrl = await remotePromise;
+    const branchUrl = baseUrl && parsed.onBranch ? `${baseUrl}/tree/${parsed.branch}` : undefined;
+    return {
+        branch: parsed.branch,
+        isDirty,
+        ahead: parsed.ahead,
+        behind: parsed.behind,
+        fileStats: parsed.fileStats,
+        lineDiff,
+        branchUrl,
+    };
+}
+function repoBaseUrl(repo) {
+    if (!repo?.host || !repo.owner || !repo.name)
+        return null;
+    return `https://${repo.host}/${repo.owner}/${repo.name}`;
+}
+async function readOriginBaseUrl(cwd) {
+    try {
+        const { stdout } = await runGit(cwd, ['remote', 'get-url', 'origin'], STATUS_TIMEOUT_MS);
+        const httpsBase = stdout.trim()
+            .replace(/^git@([^:]+):/, 'https://$1/')
+            .replace(/\.git$/, '');
+        return httpsBase.startsWith('https://') ? httpsBase : null;
     }
     catch {
         return null;
     }
 }
+async function readLineDiffs(cwd, fileStats) {
+    try {
+        // autoRefreshIndex=false keeps diff from taking .git/index.lock.
+        const { stdout } = await runGit(cwd, ['-c', 'diff.autoRefreshIndex=false', 'diff', '--numstat', 'HEAD'], NUMSTAT_TIMEOUT_MS);
+        const { totalDiff, perFileDiff } = parseNumstat(stdout);
+        applyLineDiffsToFiles(fileStats.trackedFiles, perFileDiff);
+        return totalDiff;
+    }
+    catch {
+        return undefined;
+    }
+}
 /**
- * Parse git status --porcelain output into file stats.
- * Status codes: M=modified, A=added, D=deleted, ??=untracked
+ * Parse `git status --porcelain=v2 --branch -z`. Records are NUL-separated;
+ * a rename/copy record (type 2) is followed by one extra record holding the
+ * original path.
  */
-function parseFileStats(porcelainOutput) {
+export function parsePorcelainV2(output) {
+    const result = { branch: '', onBranch: false, hasCommits: false, ahead: 0, behind: 0 };
     const stats = { modified: 0, added: 0, deleted: 0, untracked: 0, trackedFiles: [] };
-    const lines = porcelainOutput.split('\n').filter(Boolean);
-    for (const line of lines) {
-        if (line.length < 2)
+    let oid = '';
+    let head = '';
+    let entries = 0;
+    const records = output.split('\0');
+    for (let i = 0; i < records.length; i++) {
+        const record = records[i];
+        if (!record)
             continue;
-        const index = line[0];
-        const worktree = line[1];
-        if (line.startsWith('??')) {
+        if (record.startsWith('# branch.oid ')) {
+            oid = record.slice('# branch.oid '.length);
+        }
+        else if (record.startsWith('# branch.head ')) {
+            head = record.slice('# branch.head '.length);
+        }
+        else if (record.startsWith('# branch.ab ')) {
+            const match = /\+(\d+) -(\d+)/.exec(record);
+            if (match) {
+                result.ahead = Number.parseInt(match[1], 10) || 0;
+                result.behind = Number.parseInt(match[2], 10) || 0;
+            }
+        }
+        else if (record.startsWith('? ')) {
             stats.untracked++;
+            entries++;
         }
-        else if (index === 'A') {
-            stats.added++;
-            const fullPath = line.slice(2).trimStart();
-            stats.trackedFiles.push({ basename: fullPath.split('/').pop() ?? fullPath, fullPath, type: 'added' });
-        }
-        else if (index === 'D' || worktree === 'D') {
-            stats.deleted++;
-            const fullPath = line.slice(2).trimStart();
-            stats.trackedFiles.push({ basename: fullPath.split('/').pop() ?? fullPath, fullPath, type: 'deleted' });
-        }
-        else if (index === 'M' || worktree === 'M' || index === 'R' || index === 'C') {
-            stats.modified++;
-            const fullPath = line.slice(2).trimStart().split(' -> ').pop() ?? line.slice(2).trimStart();
-            stats.trackedFiles.push({ basename: fullPath.split('/').pop() ?? fullPath, fullPath, type: 'modified' });
+        else if (record.startsWith('1 ') || record.startsWith('2 ') || record.startsWith('u ')) {
+            const fieldCount = record[0] === '1' ? 8 : record[0] === '2' ? 9 : 10;
+            addTrackedEntry(stats, record.slice(2, 4), pathAfterFields(record, fieldCount));
+            entries++;
+            if (record[0] === '2')
+                i++;
         }
     }
-    return stats;
+    result.hasCommits = oid !== '' && oid !== '(initial)';
+    result.onBranch = head !== '' && head !== '(detached)';
+    result.branch = result.onBranch ? head : (result.hasCommits ? oid.slice(0, SHORT_SHA_LENGTH) : '');
+    if (entries > 0)
+        result.fileStats = stats;
+    return result;
+}
+function pathAfterFields(record, fieldCount) {
+    let index = 0;
+    for (let n = 0; n < fieldCount && index !== -1; n++) {
+        index = record.indexOf(' ', index) + 1;
+        if (index === 0)
+            return '';
+    }
+    return record.slice(index);
+}
+function addTrackedEntry(stats, xy, fullPath) {
+    const index = xy[0];
+    const worktree = xy[1];
+    const basename = fullPath.split('/').pop() ?? fullPath;
+    if (index === 'A') {
+        stats.added++;
+        stats.trackedFiles.push({ basename, fullPath, type: 'added' });
+    }
+    else if (index === 'D' || worktree === 'D') {
+        stats.deleted++;
+        stats.trackedFiles.push({ basename, fullPath, type: 'deleted' });
+    }
+    else {
+        stats.modified++;
+        stats.trackedFiles.push({ basename, fullPath, type: 'modified' });
+    }
 }
 /**
  * Parse `git diff --numstat HEAD` output.

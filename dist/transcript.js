@@ -4,10 +4,10 @@ import { StringDecoder } from 'node:string_decoder';
 import { createHash } from 'node:crypto';
 import { getHudPluginDir, getHomeDir } from './claude-config-dir.js';
 // v3: orphaned running tools are closed by text-only assistant messages.
-const CACHE_VERSION = 3;
+// v4: agent model comes from toolUseResult.resolvedModel; alias map removed.
+const CACHE_VERSION = 4;
 const MAX_CACHED_TOOLS = 100;
 const MAX_CACHED_AGENTS = 50;
-const MAX_CACHED_AGENT_MODELS = 200;
 let createReadStreamImpl = fs.createReadStream;
 function normalizeTokenCount(value) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -109,19 +109,16 @@ function createParseState() {
             cacheReadTokens: 0,
         },
         modelUsage: {},
-        agentToolModel: new Map(),
     };
 }
 function serializeParseState(state) {
     const tools = [...state.toolMap.values()].slice(-MAX_CACHED_TOOLS);
     const agents = [...state.agentMap.values()].slice(-MAX_CACHED_AGENTS);
-    const agentToolModel = [...state.agentToolModel.entries()].slice(-MAX_CACHED_AGENT_MODELS);
     return {
         tools: serializeTools(tools),
         agents: serializeAgents(agents),
         todos: state.latestTodos.map((todo) => ({ ...todo })),
         taskIdToIndex: [...state.taskIdToIndex.entries()],
-        agentToolModel,
         latestSlug: state.latestSlug,
         customTitle: state.customTitle,
         sessionStart: state.sessionStart?.toISOString(),
@@ -146,13 +143,6 @@ function deserializeParseState(raw) {
             for (const [taskId, index] of raw.taskIdToIndex) {
                 if (typeof taskId === 'string' && typeof index === 'number') {
                     state.taskIdToIndex.set(taskId, index);
-                }
-            }
-        }
-        if (Array.isArray(raw.agentToolModel)) {
-            for (const [id, model] of raw.agentToolModel) {
-                if (typeof id === 'string' && typeof model === 'string') {
-                    state.agentToolModel.set(id, model);
                 }
             }
         }
@@ -225,14 +215,19 @@ async function readLinesFrom(transcriptPath, startOffset, onLine) {
     let consumed = startOffset;
     for await (const chunk of stream) {
         pending += typeof chunk === 'string' ? chunk : decoder.write(chunk);
+        // Walk the buffer with a cursor and cut it once per chunk: re-slicing the
+        // remainder after every line is quadratic for chunks holding many lines.
+        let lineStart = 0;
         let newlineIndex = pending.indexOf('\n');
         while (newlineIndex !== -1) {
-            const rawLine = pending.slice(0, newlineIndex);
-            pending = pending.slice(newlineIndex + 1);
+            const rawLine = pending.slice(lineStart, newlineIndex);
             consumed += Buffer.byteLength(rawLine, 'utf8') + 1;
             onLine(rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine);
-            newlineIndex = pending.indexOf('\n');
+            lineStart = newlineIndex + 1;
+            newlineIndex = pending.indexOf('\n', lineStart);
         }
+        if (lineStart > 0)
+            pending = pending.slice(lineStart);
     }
     pending += decoder.end();
     return { offset: consumed, tail: pending };
@@ -247,17 +242,6 @@ function deriveResult(state) {
         sessionTokens: { ...state.sessionTokens },
         modelUsage: state.modelUsage,
     };
-}
-function resolveAgentModelAlias(alias) {
-    if (alias.includes('fable'))
-        return 'claude-fable-5';
-    if (alias.includes('haiku'))
-        return 'claude-haiku-4-5-20251001';
-    if (alias.includes('opus'))
-        return 'claude-opus-4-8';
-    if (alias.includes('sonnet'))
-        return 'claude-sonnet-4-6';
-    return null;
 }
 function addUsage(target, inp, out, cacheCreate, cacheRead) {
     target.inputTokens += inp;
@@ -279,15 +263,6 @@ function processLine(line, state) {
     else if (typeof entry.slug === 'string') {
         state.latestSlug = entry.slug;
     }
-    if (entry.type === 'assistant' && entry.message?.content) {
-        for (const block of entry.message.content) {
-            if (block.type === 'tool_use' && block.id && block.name === 'Agent' && block.input?.model) {
-                const resolved = resolveAgentModelAlias(String(block.input.model).toLowerCase());
-                if (resolved)
-                    state.agentToolModel.set(block.id, resolved);
-            }
-        }
-    }
     if (entry.type === 'assistant' && entry.message?.usage) {
         const usage = entry.message.usage;
         const inp = normalizeTokenCount(usage.input_tokens);
@@ -308,22 +283,6 @@ function processLine(line, state) {
                     const iRead = normalizeTokenCount(iter.cache_read_input_tokens);
                     addUsage(ensureModelUsage(state, iter.model), iInp, iOut, iCreate, iRead);
                     addUsage(state.sessionTokens, iInp, iOut, iCreate, iRead);
-                }
-            }
-        }
-    }
-    if (entry.type === 'user' && entry.toolUseResult?.usage && entry.message?.content) {
-        for (const block of entry.message.content) {
-            if (block.type === 'tool_result' && block.tool_use_id) {
-                const agentModel = state.agentToolModel.get(block.tool_use_id);
-                if (agentModel) {
-                    const usage = entry.toolUseResult.usage;
-                    const inp = normalizeTokenCount(usage.input_tokens);
-                    const out = normalizeTokenCount(usage.output_tokens);
-                    const cacheCreate = normalizeTokenCount(usage.cache_creation_input_tokens);
-                    const cacheRead = normalizeTokenCount(usage.cache_read_input_tokens);
-                    addUsage(ensureModelUsage(state, agentModel), inp, out, cacheCreate, cacheRead);
-                    addUsage(state.sessionTokens, inp, out, cacheCreate, cacheRead);
                 }
             }
         }
@@ -506,6 +465,10 @@ function processEntry(entry, state) {
             if (agent) {
                 agent.status = 'completed';
                 agent.endTime = timestamp;
+                const resolvedModel = entry.toolUseResult?.resolvedModel;
+                if (typeof resolvedModel === 'string' && resolvedModel) {
+                    agent.model = resolvedModel;
+                }
             }
         }
     }

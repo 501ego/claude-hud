@@ -38,15 +38,22 @@ function getDisabledMcpServers(filePath, key) {
     }
     return new Set();
 }
-function countMcpServersInFile(filePath, excludeFrom) {
-    const servers = getMcpServerNames(filePath);
-    if (excludeFrom) {
-        const exclude = getMcpServerNames(excludeFrom);
-        for (const name of exclude) {
-            servers.delete(name);
+/**
+ * Count configured handlers, not event keys: `{ "Stop": [] }` is zero hooks and
+ * one matcher group holding two commands is two.
+ */
+function countHookHandlers(hooks) {
+    let count = 0;
+    for (const groups of Object.values(hooks)) {
+        if (!Array.isArray(groups))
+            continue;
+        for (const group of groups) {
+            const handlers = group?.hooks;
+            if (Array.isArray(handlers))
+                count += handlers.length;
         }
     }
-    return servers.size;
+    return count;
 }
 function countHooksInFile(filePath) {
     if (!fs.existsSync(filePath))
@@ -55,7 +62,7 @@ function countHooksInFile(filePath) {
         const content = fs.readFileSync(filePath, 'utf8');
         const config = JSON.parse(content);
         if (config.hooks && typeof config.hooks === 'object') {
-            return Object.keys(config.hooks).length;
+            return countHookHandlers(config.hooks);
         }
     }
     catch (error) {

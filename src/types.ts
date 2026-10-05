@@ -21,6 +21,10 @@ export interface StdinData {
   };
   cost?: {
     total_cost_usd?: number | null;
+    total_duration_ms?: number | null;
+    total_api_duration_ms?: number | null;
+    total_lines_added?: number | null;
+    total_lines_removed?: number | null;
   } | null;
   rate_limits?: {
     five_hour?: {
@@ -31,7 +35,32 @@ export interface StdinData {
       used_percentage?: number | null;
       resets_at?: number | null;
     } | null;
+    /** Claude apps gateway spend limit (Claude Code v2.1.251+; USD fields v2.1.284+). */
+    spend_limit?: {
+      used_percentage?: number | null;
+      resets_at?: number | null;
+      used_usd?: number | null;
+      limit_usd?: number | null;
+      period?: string | null;
+    } | null;
   } | null;
+  session_name?: string;
+  workspace?: {
+    current_dir?: string;
+    project_dir?: string;
+    git_worktree?: string;
+    repo?: { host?: string; owner?: string; name?: string };
+  };
+  output_style?: { name?: string };
+  /** Live session effort, including mid-session /effort changes. */
+  effort?: { level?: string };
+  prompt_cache?: {
+    warm?: boolean;
+    hit_ratio?: number | null;
+  } | null;
+  agent?: { name?: string };
+  pr?: { number?: number; url?: string; review_state?: string; kind?: string };
+  worktree?: { name?: string; branch?: string };
 }
 
 export interface ToolEntry {
@@ -63,6 +92,16 @@ export interface UsageData {
   sevenDay: number | null;  // 0-100 percentage, null if unavailable
   fiveHourResetAt: Date | null;
   sevenDayResetAt: Date | null;
+  /** Gateway spend limit; absent outside a Claude apps gateway. */
+  spend?: SpendLimitData | null;
+}
+
+export interface SpendLimitData {
+  percent: number;
+  resetAt: Date | null;
+  usedUsd: number | null;
+  limitUsd: number | null;
+  period: string | null;
 }
 
 export interface MemoryInfo {

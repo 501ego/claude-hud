@@ -8,7 +8,13 @@ import { dim, RESET } from './colors.js';
 import { getTerminalWidth, getWidthCandidates } from '../utils/terminal.js';
 import { renderPetArea, resolvePetMotion, petBlankRow, PET_MIN_AREA } from './pet.js';
 import { readPetAnim, writePetAnim } from '../state/pet-anim.js';
-const ANSI_ESCAPE_PATTERN = /^(?:\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/;
+const ANSI_ESCAPE_STICKY = /(?:\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/y;
+/** ANSI escape starting exactly at `index`, without copying the rest of the string. */
+function matchAnsiAt(str, index) {
+    ANSI_ESCAPE_STICKY.lastIndex = index;
+    const match = ANSI_ESCAPE_STICKY.exec(str);
+    return match ? match[0] : null;
+}
 const ANSI_ESCAPE_GLOBAL = /(?:\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
 const GRAPHEME_SEGMENTER = typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -20,15 +26,15 @@ function splitAnsiTokens(str) {
     const tokens = [];
     let i = 0;
     while (i < str.length) {
-        const ansiMatch = ANSI_ESCAPE_PATTERN.exec(str.slice(i));
+        const ansiMatch = matchAnsiAt(str, i);
         if (ansiMatch) {
-            tokens.push({ type: 'ansi', value: ansiMatch[0] });
-            i += ansiMatch[0].length;
+            tokens.push({ type: 'ansi', value: ansiMatch });
+            i += ansiMatch.length;
             continue;
         }
         let j = i;
         while (j < str.length) {
-            const nextAnsi = ANSI_ESCAPE_PATTERN.exec(str.slice(j));
+            const nextAnsi = matchAnsiAt(str, j);
             if (nextAnsi) {
                 break;
             }
@@ -107,15 +113,15 @@ function sliceVisible(str, maxVisible) {
     let done = false;
     let i = 0;
     while (i < str.length && !done) {
-        const ansiMatch = ANSI_ESCAPE_PATTERN.exec(str.slice(i));
+        const ansiMatch = matchAnsiAt(str, i);
         if (ansiMatch) {
-            result += ansiMatch[0];
-            i += ansiMatch[0].length;
+            result += ansiMatch;
+            i += ansiMatch.length;
             continue;
         }
         let j = i;
         while (j < str.length) {
-            const nextAnsi = ANSI_ESCAPE_PATTERN.exec(str.slice(j));
+            const nextAnsi = matchAnsiAt(str, j);
             if (nextAnsi) {
                 break;
             }
@@ -149,9 +155,9 @@ function splitLineBySeparators(line) {
     let currentStart = 0;
     let i = 0;
     while (i < line.length) {
-        const ansiMatch = ANSI_ESCAPE_PATTERN.exec(line.slice(i));
+        const ansiMatch = matchAnsiAt(line, i);
         if (ansiMatch) {
-            i += ansiMatch[0].length;
+            i += ansiMatch.length;
             continue;
         }
         const separator = line.startsWith(' | ', i)
@@ -428,22 +434,28 @@ export function render(ctx) {
             + ` stderr=${c.stderr ?? '-'} active=${petActive ? 'y' : 'n'}`
             + ` state=${ctx.pet?.state ?? '-'}/${ctx.pet?.level ?? '-'}`));
     }
+    const output = [];
     for (let i = 0; i < visibleLines.length; i++) {
         if (!petRows) {
-            console.log(`${RESET}${visibleLines[i]}`);
+            output.push(`${RESET}${visibleLines[i]}`);
         }
         else if (petPosition === 'left') {
             const prefix = (i < petRows.length ? petRows[i] : petBlankRow(petArea)) + ' ';
-            console.log(`${RESET}${prefix}${visibleLines[i]}`);
+            output.push(`${RESET}${prefix}${visibleLines[i]}`);
         }
         else if (i < petRows.length) {
             const content = truncateToWidth(visibleLines[i], terminalWidth);
             const pad = ' '.repeat(Math.max(0, terminalWidth - visualLength(content)));
-            console.log(`${RESET}${content}${pad}${petRows[i]}`);
+            output.push(`${RESET}${content}${pad}${petRows[i]}`);
         }
         else {
-            console.log(`${RESET}${visibleLines[i]}`);
+            output.push(`${RESET}${visibleLines[i]}`);
         }
+    }
+    // One write: each console.log is a synchronous pipe write on Windows, and
+    // per-line calls cost ~13 ms per render at 8 lines.
+    if (output.length > 0) {
+        console.log(output.join('\n'));
     }
 }
 //# sourceMappingURL=index.js.map

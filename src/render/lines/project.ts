@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { RenderContext } from '../../types.js';
 import { getModelName, formatModelName, getProviderLabel } from '../../stdin.js';
 import { git as gitColor, gitBranch as gitBranchColor, warning as warningColor, critical as criticalColor, label, model as modelColor, project as projectColor, red, green, yellow, dim, custom as customColor, effortCurve } from '../colors.js';
@@ -14,7 +15,6 @@ export function renderProjectLine(ctx: RenderContext): string | null {
   const display = ctx.config?.display;
   const colors = ctx.config?.colors;
   const parts: string[] = [];
-  let modelPrefix = '';
 
   let projectPart: string | null = null;
   if (display?.showProject !== false && ctx.stdin.cwd) {
@@ -22,7 +22,7 @@ export function renderProjectLine(ctx: RenderContext): string | null {
     const pathLevels = ctx.config?.pathLevels ?? 1;
     const projectPath = segments.length > 0 ? segments.slice(-pathLevels).join('/') : '/';
     const coloredProject = projectColor(projectPath, colors);
-    projectPart = hyperlink(`file://${ctx.stdin.cwd}`, coloredProject);
+    projectPart = hyperlink(pathToFileURL(ctx.stdin.cwd).href, coloredProject);
   }
 
   let gitPart = '';
@@ -37,7 +37,7 @@ export function renderProjectLine(ctx: RenderContext): string | null {
 
     if (gitConfig?.showAheadBehind) {
       if (ctx.gitStatus.ahead > 0) gitInner.push(formatAheadCount(ctx.gitStatus.ahead, gitConfig, colors));
-      if (ctx.gitStatus.behind > 0) gitInner.push(gitBranchColor(`↓${ctx.gitStatus.behind}`, colors));
+      if (ctx.gitStatus.behind > 0) gitInner.push(gitBranchColor(`↓ ${ctx.gitStatus.behind}`, colors));
     }
 
     if (gitConfig?.showFileStats && ctx.gitStatus.lineDiff) {
@@ -51,12 +51,10 @@ export function renderProjectLine(ctx: RenderContext): string | null {
     gitPart = `${gitColor('git:(', colors)}${gitInner.join(' ')}${gitColor(')', colors)}`;
   }
 
-  if (projectPart && gitPart) {
-    parts.push(`${projectPart} ${gitPart}`);
-  } else if (projectPart) {
-    parts.push(projectPart);
-  } else if (gitPart) {
-    parts.push(gitPart);
+  const prPart = display?.showPr === true ? formatPrBadge(ctx, colors) : '';
+  const location = [projectPart, gitPart, prPart].filter(Boolean).join(' ');
+  if (location) {
+    parts.push(location);
   }
 
   if (display?.showModel !== false) {
@@ -80,11 +78,27 @@ export function renderProjectLine(ctx: RenderContext): string | null {
     parts.push(customColor(customLine, colors));
   }
 
-  if (parts.length === 0 && !modelPrefix) {
+  if (parts.length === 0) {
     return null;
   }
 
-  return modelPrefix + parts.join(' \u2502 ');
+  return parts.join(' \u2502 ');
+}
+
+const PR_REVIEW_GLYPHS: Record<string, string> = {
+  approved: '\u2713',
+  changes_requested: '\u2717',
+  draft: '\u270e',
+};
+
+/** Open PR / GitLab MR for the branch, from stdin `pr` (mirrors the footer badge). */
+function formatPrBadge(ctx: RenderContext, colors: RenderContext['config']['colors'] | undefined): string {
+  const pr = ctx.stdin.pr;
+  if (!pr?.number) return '';
+  const prefix = pr.kind === 'mr' ? '!' : '#';
+  const glyph = pr.review_state ? PR_REVIEW_GLYPHS[pr.review_state] ?? '' : '';
+  const text = gitBranchColor(`${prefix}${pr.number}${glyph ? ` ${glyph}` : ''}`, colors);
+  return pr.url ? hyperlink(pr.url, text) : text;
 }
 
 function formatAheadCount(
@@ -92,7 +106,7 @@ function formatAheadCount(
   gitConfig: RenderContext['config']['gitStatus'] | undefined,
   colors: RenderContext['config']['colors'] | undefined,
 ): string {
-  const value = `↑${ahead}`;
+  const value = `↑ ${ahead}`;
   const criticalThreshold = gitConfig?.pushCriticalThreshold ?? 0;
   const warningThreshold = gitConfig?.pushWarningThreshold ?? 0;
 
@@ -117,15 +131,18 @@ export function renderGitFilesLine(ctx: RenderContext, terminalWidth: number | n
   if (terminalWidth !== null && terminalWidth < 60) return null;
 
   const cwd = ctx.stdin.cwd;
-  const sorted = [...trackedFiles].sort((a, b) => {
+  const mtimeOf = (fullPath: string): number => {
+    if (!cwd) return 0;
     try {
-      const aMtime = cwd ? fs.statSync(path.join(cwd, a.fullPath)).mtimeMs : 0;
-      const bMtime = cwd ? fs.statSync(path.join(cwd, b.fullPath)).mtimeMs : 0;
-      return bMtime - aMtime;
+      return fs.statSync(path.join(cwd, fullPath)).mtimeMs;
     } catch {
       return 0;
     }
-  });
+  };
+  const sorted = trackedFiles
+    .map((file) => ({ file, mtime: mtimeOf(file.fullPath) }))
+    .sort((a, b) => b.mtime - a.mtime)
+    .map(({ file }) => file);
 
   const shown = sorted.slice(0, 6);
   const overflow = sorted.length - shown.length;
@@ -138,7 +155,7 @@ export function renderGitFilesLine(ctx: RenderContext, terminalWidth: number | n
       : trackedFile.type === 'deleted'
         ? red(trackedFile.basename)
         : yellow(trackedFile.basename);
-    const linkedName = cwd ? hyperlink(`file://${path.join(cwd, trackedFile.fullPath)}`, coloredName) : coloredName;
+    const linkedName = cwd ? hyperlink(pathToFileURL(path.join(cwd, trackedFile.fullPath)).href, coloredName) : coloredName;
     let entry = `${prefix}${linkedName}`;
 
     if (trackedFile.lineDiff) {

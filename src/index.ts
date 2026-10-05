@@ -5,9 +5,9 @@ import { countConfigs } from "./config-reader.js";
 import { getGitStatus } from "./git.js";
 import { loadConfig } from "./config.js";
 import { getMemoryUsage } from "./memory.js";
-import type { RenderContext } from "./types.js";
+import type { RenderContext, StdinData } from "./types.js";
 import { fileURLToPath } from "node:url";
-import { realpathSync, writeFileSync, readFileSync, renameSync } from "node:fs";
+import { realpathSync, writeFileSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { getClaudeConfigDir, getHomeDir, getHudPluginDir } from "./claude-config-dir.js";
 import { readBurnSamples, readBurnTrend, writeBurnSamples } from "./state/burn-samples.js";
@@ -47,8 +47,11 @@ function computeFiveHourExhaust(usageData: RenderContext["usageData"]): number |
   const percent = usageData.fiveHour;
   if (percent >= 100) return 0;
 
-  recordTrendSample("usage|5h", percent, USAGE_TREND_WINDOW_MS);
-  const ratePerMin = readTrendRatePerMin("usage|5h", USAGE_TREND_WINDOW_MS);
+  // Keyed by reset time: sessions on different 5h pools must not share one
+  // series, or the monotone filter mixes their percentages into a fake rate.
+  const key = `usage|5h|${usageData.fiveHourResetAt?.toISOString() ?? ""}`;
+  recordTrendSample(key, percent, USAGE_TREND_WINDOW_MS);
+  const ratePerMin = readTrendRatePerMin(key, USAGE_TREND_WINDOW_MS);
   if (ratePerMin === null || ratePerMin <= 0) return null;
 
   const exhaustMin = (100 - percent) / ratePerMin;
@@ -62,7 +65,10 @@ function computeFiveHourExhaust(usageData: RenderContext["usageData"]): number |
   return Math.round(exhaustMin);
 }
 
-function readEffortLevel(): string | null {
+/** Live effort from stdin (Claude Code v2.1.x); settings.json is the fallback for older builds. */
+function readEffortLevel(stdin: StdinData): string | null {
+  const live = stdin.effort?.level;
+  if (typeof live === "string" && live) return live;
   try {
     const settingsPath = join(getClaudeConfigDir(getHomeDir()), "settings.json");
     const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as { effortLevel?: unknown };
@@ -172,8 +178,12 @@ export async function main(overrides: Partial<MainDeps> = {}): Promise<void> {
       await deps.countConfigs(stdin.cwd);
 
     const config = await deps.loadConfig();
+    const gitOptions = {
+      numstat: config.gitStatus.showFileStats,
+      repo: stdin.workspace?.repo ?? null,
+    };
     const fetchGitStatus = deps.getGitStatus === getGitStatus
-      ? (cwd?: string) => getGitStatusCached(cwd, getGitStatus)
+      ? (cwd?: string) => getGitStatusCached(cwd, (dir) => getGitStatus(dir, gitOptions))
       : deps.getGitStatus;
     const gitStatus = config.gitStatus.enabled
       ? await fetchGitStatus(stdin.cwd)
@@ -244,11 +254,11 @@ export async function main(overrides: Partial<MainDeps> = {}): Promise<void> {
       usageData,
       memoryUsage,
       config,
-      outputStyle,
+      outputStyle: stdin.output_style?.name ?? outputStyle,
       terminalWidth: 0,
       burnRate,
       burnTrend,
-      effortLevel: config.display.showEffort ? readEffortLevel() : null,
+      effortLevel: config.display.showEffort ? readEffortLevel(stdin) : null,
       compactEtaMin,
       fiveHourExhaustMin,
       pet,
@@ -352,7 +362,12 @@ function writeUsageState(
     state.updatedAt = nowIso;
     const tmpPath = `${statePath}.${process.pid}.tmp`;
     writeFileSync(tmpPath, JSON.stringify(state), 'utf8');
-    renameSync(tmpPath, statePath);
+    try {
+      renameSync(tmpPath, statePath);
+    } catch {
+      // Another reader (notifier, antivirus) can hold the target on Windows.
+      try { unlinkSync(tmpPath); } catch { /* best effort */ }
+    }
   } catch {
   }
 }
@@ -367,5 +382,7 @@ const isSamePath = (a: string, b: string): boolean => {
   }
 };
 if (argvPath && isSamePath(argvPath, scriptPath)) {
+  const watchdog = setTimeout(() => process.exit(0), 5000);
+  watchdog.unref();
   void main();
 }

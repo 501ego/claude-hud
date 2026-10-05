@@ -80,10 +80,6 @@ export function dim(text: string): string {
   return colorize(text, DIM);
 }
 
-export function claudeOrange(text: string): string {
-  return colorize(text, CLAUDE_ORANGE);
-}
-
 export function model(text: string, colors?: Partial<HudColorOverrides>): string {
   return withOverride(text, colors?.model, CYAN);
 }
@@ -139,26 +135,6 @@ export function quotaBar(percent: number, width: number = 10, colors?: Partial<H
   const empty = safeWidth - filled;
   const color = getQuotaColor(safePercent, colors);
   return `${color}${'█'.repeat(filled)}${DIM}${'░'.repeat(empty)}${RESET}`;
-}
-
-const EIGHTH_BLOCKS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉'];
-
-export function quotaHeatBar(percent: number, width: number = 10, colors?: Partial<HudColorOverrides>): string {
-  const safeWidth = Number.isFinite(width) ? Math.max(2, Math.round(width)) : 2;
-  const inner = safeWidth - 2;
-  const safePercent = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;
-  const color = getQuotaColor(safePercent, colors);
-  const eighths = Math.round((safePercent / 100) * inner * 8);
-  const full = Math.min(inner, Math.floor(eighths / 8));
-  let cells = '█'.repeat(full);
-  let used = full;
-  const remainder = eighths % 8;
-  if (used < inner && remainder > 0) {
-    cells += EIGHTH_BLOCKS[remainder];
-    used += 1;
-  }
-  const pad = ' '.repeat(inner - used);
-  return `${color}▕${cells}${pad}▏${RESET}`;
 }
 
 export function quotaBrailleBar(percent: number, width: number = 8, colors?: Partial<HudColorOverrides>): string {

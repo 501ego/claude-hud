@@ -2,13 +2,19 @@
 // claude-hud statusline launcher.
 // Lives outside the versioned plugin install (copied to ~/.claude/scripts by
 // /claude-hud:setup) so settings.json never hardcodes a plugin version dir:
-// it resolves the newest installed version at every invocation, surviving
-// plugin updates without re-running setup.
+// it resolves the installed version at every invocation, surviving plugin
+// updates without re-running setup.
 
-import { readdirSync, existsSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
+
+const watchdog = setTimeout(() => process.exit(0), 5000);
+watchdog.unref();
+
+const PLUGIN_KEY = "claude-hud@claude-hud";
+const VERSION_DIR = /^\d+(\.\d+)*$/;
 
 function getHomeDir() {
   const envHome = process.env.HOME?.trim();
@@ -42,12 +48,29 @@ function compareVersions(a, b) {
   return 0;
 }
 
-function resolveHudEntry() {
-  const claudeDir = getClaudeConfigDir();
+/** The install Claude Code itself recorded; authoritative over a directory scan. */
+function readRecordedInstall(claudeDir) {
+  try {
+    const raw = JSON.parse(readFileSync(join(claudeDir, "plugins", "installed_plugins.json"), "utf8"));
+    const installPath = raw?.plugins?.[PLUGIN_KEY]?.[0]?.installPath;
+    if (typeof installPath !== "string") return null;
+    const entry = join(installPath, "dist", "index.js");
+    return existsSync(entry) ? entry : null;
+  } catch {
+    return null;
+  }
+}
 
+/**
+ * Fallback: newest version-named cache dir. Commit-hash dirs would parse as
+ * bogus versions, and `.orphaned_at` marks a dir Claude Code has retired.
+ */
+function scanCache(claudeDir) {
   const cacheRoot = join(claudeDir, "plugins", "cache", "claude-hud", "claude-hud");
   try {
     const versions = readdirSync(cacheRoot)
+      .filter((v) => VERSION_DIR.test(v))
+      .filter((v) => !existsSync(join(cacheRoot, v, ".orphaned_at")))
       .filter((v) => existsSync(join(cacheRoot, v, "dist", "index.js")))
       .sort(compareVersions);
     if (versions.length > 0) {
@@ -55,6 +78,15 @@ function resolveHudEntry() {
     }
   } catch {
     // no cache install; try the marketplace clone below
+  }
+  return null;
+}
+
+function resolveHudEntry() {
+  const claudeDir = getClaudeConfigDir();
+  const recorded = readRecordedInstall(claudeDir) ?? scanCache(claudeDir);
+  if (recorded) {
+    return recorded;
   }
 
   const marketplaceEntry = join(

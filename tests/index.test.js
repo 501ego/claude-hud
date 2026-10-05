@@ -1,7 +1,21 @@
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { formatSessionDuration, main } from "../dist/index.js";
+
+// main() writes trend samples, usage state and the sweep marker: keep them out
+// of the real ~/.claude/plugins/claude-hud.
+const isolatedConfigDir = mkdtempSync(path.join(tmpdir(), "claude-hud-index-"));
+const previousConfigDir = process.env.CLAUDE_CONFIG_DIR;
+process.env.CLAUDE_CONFIG_DIR = isolatedConfigDir;
+after(() => {
+  if (previousConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = previousConfigDir;
+  rmSync(isolatedConfigDir, { recursive: true, force: true });
+});
 
 test("formatSessionDuration returns empty string without session start", () => {
   assert.equal(

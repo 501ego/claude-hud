@@ -395,7 +395,7 @@ Ask the user if they'd like to set up usage-reset notifications.
    if [ "$PLATFORM" = "linux" ]; then
      NOTIFY_METHODS='["notify-send","bell"]'
    elif [ "$PLATFORM" = "win32" ]; then
-     NOTIFY_METHODS='["bell"]'
+     NOTIFY_METHODS='["notify-send"]'
    else
      NOTIFY_METHODS='[]'
    fi
@@ -423,7 +423,7 @@ Ask the user if they'd like to set up usage-reset notifications.
 **Platform notes:**
 - **Linux**: requires `notify-send` (`sudo apt install libnotify-bin`) and `paplay`/`aplay` for sound
 - **macOS**: uses `osascript` (built-in) — no extra install needed
-- **Windows**: uses PowerShell MessageBox — no extra install needed
+- **Windows**: `notify-send` maps to a native toast notification via PowerShell — no extra install needed. Avoid `bell` alone: the scheduled task runs under `pythonw`, which has no terminal to ring
 
 **If no**: skip this step.
 
@@ -488,7 +488,7 @@ Use AskUserQuestion:
 
 ## Manual Configuration Reference
 
-Configure claude-hud by editing `~/.claude/claude-hud/config.json` (or `~/.claude/plugins/claude-hud/config.json`).
+Configure claude-hud by editing `~/.claude/plugins/claude-hud/config.json` (under `$CLAUDE_CONFIG_DIR` when that is set).
 
 ### Fields
 
@@ -512,37 +512,62 @@ When `true`, appends the session duration (e.g. `2h 14m`) to the status line.
 #### `display.showTools`
 
 **Type:** `boolean`
-**Default:** `false`
+**Default:** `true`
 
-When `true`, renders a tools activity line showing running and recently completed tools.
+When `false`, hides it. When `true`, renders a tools activity line showing running and recently completed tools.
 
 #### `display.showAgents`
 
 **Type:** `boolean`
-**Default:** `false`
+**Default:** `true`
 
-When `true`, renders an agents line showing active subagent tasks.
+When `false`, hides it. When `true`, renders an agents line showing active subagent tasks.
 
 #### `display.showTodos`
 
 **Type:** `boolean`
-**Default:** `false`
+**Default:** `true`
 
-When `true`, renders a todos line showing the current in-progress todo item.
+When `false`, hides it. When `true`, renders a todos line showing the current in-progress todo item.
 
 #### `display.showConfigCounts`
 
 **Type:** `boolean`
-**Default:** `false`
+**Default:** `true`
 
-When `true`, displays counts of CLAUDE.md files, rules, MCPs, and hooks in the environment.
+When `false`, hides it. When `true`, displays counts of CLAUDE.md files, rules, MCPs, and hooks in the environment.
 
 #### `display.showCost`
 
 **Type:** `boolean`
+**Default:** `true`
+
+Shows the session cost. Claude Code's own `cost.total_cost_usd` is used when it is on stdin; otherwise the HUD estimates it from transcript tokens and its pricing table, prefixed `~$` when the model could only be matched by family name.
+
+#### `display.showSessionName`
+
+**Type:** `boolean`
 **Default:** `false`
 
-When `true`, shows the estimated session cost derived from token usage and the built-in pricing table for the active model. Cost is resolved automatically from the model ID — no manual rate override is required.
+When `true`, prefixes the Session line with the session name (`/rename`, `--name`, or the AI-generated title).
+
+#### `display.showLinesChanged`
+
+**Type:** `boolean`
+**Default:** `false`
+
+When `true`, appends `+added -removed` lines changed this session to the Session line.
+
+#### `display.showPr`
+
+**Type:** `boolean`
+**Default:** `false`
+
+When `true`, shows the open pull request (`#123`) or GitLab merge request (`!123`) next to the git branch, linked and marked with its review state.
+
+#### Spend limit
+
+Behind a Claude apps gateway with a spend limit, the usage line adds a `[$]` segment (percent, and `$used/$limit` once Claude Code v2.1.284+ sends the amounts). No setting needed.
 
 #### `display.showUsage`
 
@@ -595,7 +620,7 @@ When `false`, suppresses the token breakdown shown at high context usage (>85%).
 }
 ```
 
-Place this file at `~/.claude/claude-hud/config.json`. Changes take effect on the next invocation (every ~300 ms).
+Place this file at `~/.claude/plugins/claude-hud/config.json`. Changes take effect on the next statusline refresh.
 
 ### Layout reference
 
@@ -610,11 +635,14 @@ Place this file at `~/.claude/claude-hud/config.json`. Changes take effect on th
 |-------|------|---------|-------------|
 | `lineLayout` | `'compact' \| 'expanded'` | `'expanded'` | Layout mode |
 | `display.showDuration` | `boolean` | `false` | Session duration |
-| `display.showTools` | `boolean` | `false` | Tools activity line |
-| `display.showAgents` | `boolean` | `false` | Agents status line |
-| `display.showTodos` | `boolean` | `false` | Todo progress line |
-| `display.showConfigCounts` | `boolean` | `false` | Environment counts line |
-| `display.showCost` | `boolean` | `false` | Estimated cost segment |
+| `display.showTools` | `boolean` | `true` | Tools activity line |
+| `display.showAgents` | `boolean` | `true` | Agents status line |
+| `display.showTodos` | `boolean` | `true` | Todo progress line |
+| `display.showConfigCounts` | `boolean` | `true` | Environment counts line |
+| `display.showCost` | `boolean` | `true` | Session cost segment |
+| `display.showSessionName` | `boolean` | `false` | Session name on the Session line |
+| `display.showLinesChanged` | `boolean` | `false` | Lines added/removed this session |
+| `display.showPr` | `boolean` | `false` | Open PR / MR badge next to the branch |
 | `display.showUsage` | `boolean` | `true` | Rate limit usage bars |
 | `display.showContextBar` | `boolean` | `true` | Context usage bar |
 | `display.showModel` | `boolean` | `true` | Model name badge |

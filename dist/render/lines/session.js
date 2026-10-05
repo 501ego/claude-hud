@@ -1,6 +1,6 @@
-import { label, burnHeatColor, critical, RESET } from '../colors.js';
-import { estimateCostFromTokens, isRateKnown } from '../../pricing.js';
-import { formatMinutes } from '../format.js';
+import { label, burnHeatColor, critical, green, red, RESET } from '../colors.js';
+import { estimateCostFromTokens, isRateKnown, getReportedCost } from '../../pricing.js';
+import { formatMinutes, modelLabel } from '../format.js';
 const BRAILLE_LEVELS = ['⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'];
 function seriesToSparkline(series) {
     const min = Math.min(...series);
@@ -22,19 +22,14 @@ function formatTokenCount(total) {
         return `${(total / 1_000).toFixed(1)}k`;
     return `${total}`;
 }
-function modelLabel(id) {
-    return id
-        .replace(/^claude-/, '')
-        .replace(/-\d{8}$/, '')
-        .replace(/-(\d+)-(\d+)$/, ' $1.$2')
-        .replace(/-(\d+)$/, ' $1')
-        .replace(/-/g, ' ')
-        .replace(/\b\w/g, c => c.toUpperCase());
-}
 export function renderSessionStatsLine(ctx) {
     const display = ctx.config?.display;
     const colors = ctx.config?.colors;
     const parts = [];
+    const sessionName = ctx.stdin?.session_name ?? ctx.transcript.sessionName;
+    if (display?.showSessionName === true && sessionName) {
+        parts.push(truncateName(sessionName));
+    }
     if (display?.showDuration !== false && ctx.sessionDuration) {
         parts.push(ctx.sessionDuration);
     }
@@ -69,15 +64,30 @@ export function renderSessionStatsLine(ctx) {
             const tokDisplay = display?.showBurnHeat === true && ctx.burnRate != null
                 ? `${burnHeatColor(ctx.burnRate, colors)}${tokStr}${RESET}`
                 : tokStr;
-            const costStr = costKnown ? ` ≈ ${rateUncertain ? '~$' : '$'}${totalCost.toFixed(2)}` : '';
+            // Claude Code's own session cost wins over the token-based estimate.
+            const reported = getReportedCost(ctx.stdin);
+            const costStr = reported !== null
+                ? ` $${reported.toFixed(2)}`
+                : costKnown ? ` ≈ ${rateUncertain ? '~$' : '$'}${totalCost.toFixed(2)}` : '';
             const sparkline = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0
                 ? ` ${seriesToSparkline(ctx.burnTrend)}`
                 : '';
             parts.push(`${tokDisplay} tok${costStr}${sparkline}`);
         }
     }
+    if (display?.showLinesChanged === true) {
+        const added = ctx.stdin?.cost?.total_lines_added ?? 0;
+        const removed = ctx.stdin?.cost?.total_lines_removed ?? 0;
+        if (added > 0 || removed > 0) {
+            parts.push(`${green(`+${added}`)} ${red(`-${removed}`)}`);
+        }
+    }
     if (parts.length === 0)
         return null;
     return `${label('Session', colors)} ${parts.join(' │ ')}`;
+}
+const MAX_SESSION_NAME = 30;
+function truncateName(name) {
+    return name.length <= MAX_SESSION_NAME ? name : `${name.slice(0, MAX_SESSION_NAME - 3)}...`;
 }
 //# sourceMappingURL=session.js.map

@@ -28,6 +28,18 @@ export function formatContextValue(
   return `${percent}%`;
 }
 
+/** 'claude-opus-5-5[1m]' -> 'Opus 5.5' (drops the context suffix and date stamp). */
+export function modelLabel(id: string): string {
+  return id
+    .replace(/\[[^\]]*\]$/, '')
+    .replace(/^claude-/, '')
+    .replace(/-\d{8}$/, '')
+    .replace(/-(\d+)-(\d+)$/, ' $1.$2')
+    .replace(/-(\d+)$/, ' $1')
+    .replace(/-/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
 export function formatMinutes(totalMins: number): string {
   const mins = Math.max(0, Math.round(totalMins));
   if (mins < 60) return `${mins}m`;

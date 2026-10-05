@@ -3,7 +3,7 @@ import { isLimitReached } from '../types.js';
 import { getContextPercent, getBufferedPercent, getModelName, formatModelName, getProviderLabel } from '../stdin.js';
 import { coloredBar, coloredBarWithMarker, critical, git as gitColor, gitBranch as gitBranchColor, label, model as modelColor, project as projectColor, getContextColor, custom as customColor, RESET, burnHeatColor } from './colors.js';
 import { getAdaptiveBarWidth } from '../utils/terminal.js';
-import { estimateCost, isRateKnown } from '../pricing.js';
+import { estimateCost, isRateKnown, getReportedCost } from '../pricing.js';
 import { formatTokens, formatContextValue, formatResetTime, formatUsagePercent, formatUsageWindowPart } from './format.js';
 import { AUTOCOMPACT_BUFFER_PERCENT } from '../constants.js';
 
@@ -11,16 +11,28 @@ const DEBUG = process.env.DEBUG?.includes('claude-hud') || process.env.DEBUG ===
 
 export function buildCacheGlyph(ctx: RenderContext, enabled: boolean): string {
   if (!enabled) return '';
+  // Session-wide cache stats from Claude Code beat the single last call.
+  const promptCache = ctx.stdin.prompt_cache;
+  if (promptCache) {
+    if (promptCache.warm === false) return ' ○ ';
+    const hitRatio = promptCache.hit_ratio;
+    if (typeof hitRatio === 'number' && Number.isFinite(hitRatio)) {
+      return cacheGlyphForRatio(hitRatio);
+    }
+  }
   const usage = ctx.stdin.context_window?.current_usage;
   if (!usage) return '';
   const cacheRead = usage.cache_read_input_tokens ?? 0;
   const input = usage.input_tokens ?? 0;
   const total = cacheRead + input;
   if (total === 0) return '';
-  const ratio = cacheRead / total;
+  return cacheGlyphForRatio(cacheRead / total);
+}
+
+function cacheGlyphForRatio(ratio: number): string {
   if (ratio >= 0.85) return '';
-  if (ratio >= 0.5) return ' ◑';
-  return ' ○';
+  if (ratio >= 0.5) return ' ◑ ';
+  return ' ○ ';
 }
 
 /**
@@ -87,8 +99,8 @@ export function renderSessionLine(ctx: RenderContext): string {
     }
 
     if (gitConfig?.showAheadBehind) {
-      if (ctx.gitStatus.ahead > 0) gitParts.push(` ↑${ctx.gitStatus.ahead}`);
-      if (ctx.gitStatus.behind > 0) gitParts.push(` ↓${ctx.gitStatus.behind}`);
+      if (ctx.gitStatus.ahead > 0) gitParts.push(` ↑ ${ctx.gitStatus.ahead}`);
+      if (ctx.gitStatus.behind > 0) gitParts.push(` ↓ ${ctx.gitStatus.behind}`);
     }
 
     if (gitConfig?.showFileStats && ctx.gitStatus.fileStats) {
@@ -96,7 +108,7 @@ export function renderSessionLine(ctx: RenderContext): string {
       const statParts: string[] = [];
       if (modified > 0) statParts.push(`!${modified}`);
       if (added > 0) statParts.push(`+${added}`);
-      if (deleted > 0) statParts.push(`✘${deleted}`);
+      if (deleted > 0) statParts.push(`✘ ${deleted}`);
       if (untracked > 0) statParts.push(`?${untracked}`);
       if (statParts.length > 0) gitParts.push(` ${statParts.join(' ')}`);
     }
@@ -113,11 +125,16 @@ export function renderSessionLine(ctx: RenderContext): string {
   }
 
   if (display?.showCost === true) {
-    const { cost } = estimateCost(ctx.stdin);
-    if (cost !== null) {
-      const modelName = ctx.stdin.model?.display_name ?? ctx.stdin.model?.id ?? '';
-      const prefix = isRateKnown(modelName) ? '$' : '~$';
-      parts.push(label(`${prefix}${cost.toFixed(2)}`, colors));
+    const reported = getReportedCost(ctx.stdin);
+    if (reported !== null) {
+      parts.push(label(`$${reported.toFixed(2)}`, colors));
+    } else {
+      const { cost } = estimateCost(ctx.stdin);
+      if (cost !== null) {
+        const modelName = ctx.stdin.model?.id ?? ctx.stdin.model?.display_name ?? '';
+        const prefix = isRateKnown(modelName) ? '$' : '~$';
+        parts.push(label(`${prefix}${cost.toFixed(2)}`, colors));
+      }
     }
   }
 

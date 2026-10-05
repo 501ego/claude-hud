@@ -18,4 +18,10 @@ export declare function estimateCost(stdin: StdinData): {
     cost: number | null;
     totalTokens: number;
 };
+/**
+ * Session cost as Claude Code reports it on stdin (`cost.total_cost_usd`,
+ * list price or the user's `modelPricing`). Null when absent, so callers fall
+ * back to the token-based estimate.
+ */
+export declare function getReportedCost(stdin: StdinData): number | null;
 //# sourceMappingURL=pricing.d.ts.map

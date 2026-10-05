@@ -24,9 +24,9 @@ test('buildCacheGlyph returns empty when usage missing or total zero', () => {
 test('buildCacheGlyph hides on a warm cache and only surfaces when cold', () => {
   assert.equal(buildCacheGlyph(usageCtx(950000, 50000), true), '');   // 0.95 warm -> hidden
   assert.equal(buildCacheGlyph(usageCtx(870000, 130000), true), '');  // 0.87 warm -> hidden (>=0.85)
-  assert.equal(buildCacheGlyph(usageCtx(700000, 300000), true), ' ◑'); // 0.70 partial
-  assert.equal(buildCacheGlyph(usageCtx(200000, 800000), true), ' ○'); // 0.20 cold (<0.5)
-  assert.equal(buildCacheGlyph(usageCtx(0, 300000), true), ' ○');      // cold start, nothing cached
+  assert.equal(buildCacheGlyph(usageCtx(700000, 300000), true), ' ◑ '); // 0.70 partial
+  assert.equal(buildCacheGlyph(usageCtx(200000, 800000), true), ' ○ '); // 0.20 cold (<0.5)
+  assert.equal(buildCacheGlyph(usageCtx(0, 300000), true), ' ○ ');      // cold start, nothing cached
 });
 
 // --- burn-heat color tiers ---

@@ -34,6 +34,7 @@ export async function readStdin(stream = process.stdin, options = {}) {
             stream.off('end', onEnd);
             stream.off('error', onError);
             stream.pause();
+            stream.destroy?.();
         };
         const finish = (value) => {
             if (settled) {
@@ -189,7 +190,8 @@ export function getUsageFromStdin(stdin) {
     }
     const fiveHour = parseRateLimitPercent(rateLimits.five_hour?.used_percentage);
     const sevenDay = parseRateLimitPercent(rateLimits.seven_day?.used_percentage);
-    if (fiveHour === null && sevenDay === null) {
+    const spend = parseSpendLimit(rateLimits.spend_limit);
+    if (fiveHour === null && sevenDay === null && !spend) {
         return null;
     }
     return {
@@ -197,6 +199,24 @@ export function getUsageFromStdin(stdin) {
         sevenDay,
         fiveHourResetAt: parseRateLimitResetAt(rateLimits.five_hour?.resets_at),
         sevenDayResetAt: parseRateLimitResetAt(rateLimits.seven_day?.resets_at),
+        ...(spend ? { spend } : {}),
+    };
+}
+function finiteOrNull(value) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+/** Spend percent can exceed 100 once the limit is passed, so it is not clamped to 100. */
+function parseSpendLimit(raw) {
+    const percent = finiteOrNull(raw?.used_percentage);
+    if (!raw || percent === null) {
+        return null;
+    }
+    return {
+        percent: Math.max(0, Math.round(percent)),
+        resetAt: parseRateLimitResetAt(raw.resets_at),
+        usedUsd: finiteOrNull(raw.used_usd),
+        limitUsd: finiteOrNull(raw.limit_usd),
+        period: typeof raw.period === 'string' && raw.period ? raw.period : null,
     };
 }
 /**

@@ -1,6 +1,6 @@
 import type { StdinData, UsageData } from './types.js';
 import type { ModelFormatMode } from './config.js';
-type StdinStream = Pick<NodeJS.ReadStream, 'setEncoding' | 'on' | 'off' | 'pause'> & {
+type StdinStream = Pick<NodeJS.ReadStream, 'setEncoding' | 'on' | 'off' | 'pause'> & Partial<Pick<NodeJS.ReadStream, 'destroy'>> & {
     isTTY?: boolean;
 };
 type ReadStdinOptions = {

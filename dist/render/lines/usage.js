@@ -1,9 +1,35 @@
 import { isLimitReached } from "../../types.js";
 import { getProviderLabel } from "../../stdin.js";
-import { critical } from "../colors.js";
+import { critical, label } from "../colors.js";
 import { getAdaptiveBarWidth } from "../../utils/terminal.js";
 import { formatResetTime, formatUsageWindowPart } from "../format.js";
 export function renderUsageLine(ctx) {
+    const windows = renderQuotaWindows(ctx);
+    const spend = ctx.config?.display?.showUsage === false || !ctx.usageData?.spend
+        ? null
+        : formatSpendPart(ctx, ctx.usageData.spend);
+    if (windows && spend)
+        return `${windows} | ${spend}`;
+    return windows ?? spend;
+}
+/** Gateway spend limit: bar + percent (may pass 100) + "$used/$limit" when known. */
+function formatSpendPart(ctx, spend) {
+    const colors = ctx.config?.colors;
+    const barWidth = Math.min(getAdaptiveBarWidth(ctx.terminalWidth), 8);
+    const part = formatUsageWindowPart({
+        label: "[$]",
+        percent: spend.percent,
+        resetAt: spend.resetAt,
+        colors,
+        usageBarEnabled: ctx.config?.display?.usageBarEnabled ?? true,
+        barWidth,
+        forceLabel: true,
+    });
+    if (spend.usedUsd === null || spend.limitUsd === null)
+        return part;
+    return `${part} ${label(`$${Math.round(spend.usedUsd)}/$${Math.round(spend.limitUsd)}`, colors)}`;
+}
+function renderQuotaWindows(ctx) {
     const display = ctx.config?.display;
     const colors = ctx.config?.colors;
     if (display?.showUsage === false)
@@ -21,6 +47,8 @@ export function renderUsageLine(ctx) {
     const threshold = display?.usageThreshold ?? 0;
     const fiveHour = ctx.usageData.fiveHour;
     const sevenDay = ctx.usageData.sevenDay;
+    if (fiveHour === null && sevenDay === null)
+        return null;
     const effectiveUsage = Math.max(fiveHour ?? 0, sevenDay ?? 0);
     if (effectiveUsage < threshold)
         return null;

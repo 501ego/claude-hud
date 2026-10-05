@@ -22,7 +22,7 @@ export function renderToolsLine(ctx) {
         .slice(0, 4);
     const completedParts = [];
     for (const [name, count] of sortedTools) {
-        completedParts.push(`${toolsColor(name, colors)}${label(`×${count}`, colors)}`);
+        completedParts.push(`${toolsColor(name, colors)}${label(`× ${count}`, colors)}`);
     }
     if (completedParts.length > 0) {
         parts.push(completedParts.join('  '));
