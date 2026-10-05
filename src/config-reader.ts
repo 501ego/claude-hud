@@ -155,8 +155,12 @@ function pathsReferToSameLocation(pathA: string, pathB: string): boolean {
   }
 }
 
+// Bump when the counting rules change so entries cached under old rules are not reused.
+// v2: hooks count handlers instead of event keys.
+const CONFIG_CACHE_VERSION = 2;
+
 function getConfigCachePath(cwd: string | null, claudeConfigDir: string, homeDir: string): string {
-  const identity = JSON.stringify({ cwd, claudeConfigDir });
+  const identity = JSON.stringify({ v: CONFIG_CACHE_VERSION, cwd, claudeConfigDir });
   const hash = createHash('sha256').update(identity).digest('hex');
   return path.join(getHudPluginDir(homeDir), 'config-cache', `${hash}.json`);
 }
