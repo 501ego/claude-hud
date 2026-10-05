@@ -161,8 +161,10 @@ export function renderSessionLine(ctx: RenderContext): string {
       const fiveHour = ctx.usageData.fiveHour;
       const sevenDay = ctx.usageData.sevenDay;
       const effectiveUsage = Math.max(fiveHour ?? 0, sevenDay ?? 0);
+      // Gateway users may get only a spend limit: skip the empty "5h --" then.
+      const showQuotaWindows = fiveHour !== null || sevenDay !== null || !ctx.usageData.spend;
 
-      if (effectiveUsage >= usageThreshold) {
+      if (showQuotaWindows && effectiveUsage >= usageThreshold) {
         const usageBarEnabled = display?.usageBarEnabled ?? true;
         if (fiveHour === null && sevenDay !== null) {
           parts.push(formatUsageWindowPart({
@@ -201,6 +203,19 @@ export function renderSessionLine(ctx: RenderContext): string {
             parts.push(`${label('Usage', colors)} ${fiveHourPart}`);
           }
         }
+      }
+
+      const spend = ctx.usageData.spend;
+      if (spend) {
+        parts.push(formatUsageWindowPart({
+          label: '$',
+          percent: spend.percent,
+          resetAt: spend.resetAt,
+          colors,
+          usageBarEnabled: display?.usageBarEnabled ?? true,
+          barWidth,
+          forceLabel: true,
+        }));
       }
     }
   }

@@ -273,3 +273,15 @@ test('renderAgentsLine shortens resolved model ids and keeps aliases', async () 
   assert.ok(line.includes('[Opus 5.5]'), line);
   assert.ok(line.includes('[haiku]'), line);
 });
+
+test('compact session line shows spend instead of an empty 5h bar for gateway-only users', async () => {
+  const { renderSessionLine } = await import('../dist/render/session-line.js');
+  const stdin = { model: { display_name: 'Opus' }, rate_limits: { spend_limit: { used_percentage: 10 } } };
+  const ctx = renderCtx(stdin);
+  ctx.usageData = getUsageFromStdin(stdin);
+  ctx.claudeMdCount = 0; ctx.rulesCount = 0; ctx.mcpCount = 0; ctx.hooksCount = 0;
+  const line = strip(renderSessionLine(ctx));
+  assert.ok(!line.includes('--'), line);
+  assert.ok(line.includes('$ '), line);
+  assert.ok(line.includes('10%'), line);
+});

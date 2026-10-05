@@ -557,8 +557,8 @@ export function render(ctx: RenderContext): void {
     }
   }
 
-  // One write: each console.log is a synchronous pipe write on Windows, and
-  // per-line calls cost ~13 ms per render at 8 lines.
+  // One write per render: measured on Windows, 8 separate console.log calls to
+  // a pipe cost ~13 ms more than a single write of the same bytes.
   if (output.length > 0) {
     console.log(output.join('\n'));
   }

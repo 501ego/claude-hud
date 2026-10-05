@@ -74,7 +74,8 @@ export async function getGitStatus(cwd?: string, options: GitStatusOptions = {})
       STATUS_TIMEOUT_MS,
     ));
   } catch {
-    return null;
+    // Slow or locked status (large repo, AV scan): keep the branch visible.
+    return branchOnlyStatus(cwd, remotePromise);
   }
 
   const parsed = parsePorcelainV2(statusOut);
@@ -98,6 +99,19 @@ export async function getGitStatus(cwd?: string, options: GitStatusOptions = {})
     lineDiff,
     branchUrl,
   };
+}
+
+async function branchOnlyStatus(cwd: string, remotePromise: Promise<string | null>): Promise<GitStatus | null> {
+  try {
+    const { stdout } = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], STATUS_TIMEOUT_MS);
+    const branch = stdout.trim();
+    if (!branch) return null;
+    const baseUrl = await remotePromise;
+    const branchUrl = baseUrl && branch !== 'HEAD' ? `${baseUrl}/tree/${branch}` : undefined;
+    return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl };
+  } catch {
+    return null;
+  }
 }
 
 function repoBaseUrl(repo?: RepoIdentity | null): string | null {

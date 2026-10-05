@@ -22,7 +22,8 @@ export async function getGitStatus(cwd, options = {}) {
         ({ stdout: statusOut } = await runGit(cwd, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '-z'], STATUS_TIMEOUT_MS));
     }
     catch {
-        return null;
+        // Slow or locked status (large repo, AV scan): keep the branch visible.
+        return branchOnlyStatus(cwd, remotePromise);
     }
     const parsed = parsePorcelainV2(statusOut);
     if (!parsed.branch)
@@ -43,6 +44,20 @@ export async function getGitStatus(cwd, options = {}) {
         lineDiff,
         branchUrl,
     };
+}
+async function branchOnlyStatus(cwd, remotePromise) {
+    try {
+        const { stdout } = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], STATUS_TIMEOUT_MS);
+        const branch = stdout.trim();
+        if (!branch)
+            return null;
+        const baseUrl = await remotePromise;
+        const branchUrl = baseUrl && branch !== 'HEAD' ? `${baseUrl}/tree/${branch}` : undefined;
+        return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl };
+    }
+    catch {
+        return null;
+    }
 }
 function repoBaseUrl(repo) {
     if (!repo?.host || !repo.owner || !repo.name)
