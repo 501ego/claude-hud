@@ -4,7 +4,7 @@ import { critical, label } from "../colors.js";
 /** Other sessions draw on the same quota; worth saying from two upward. */
 const MIN_SESSIONS_SHOWN = 2;
 import { getAdaptiveBarWidth } from "../../utils/terminal.js";
-import { formatResetTime, formatUsageWindowPart } from "../format.js";
+import { formatResetTime, formatUsagePercent, formatUsageWindowPart } from "../format.js";
 export function renderUsageLine(ctx) {
     const quota = renderQuotaWindows(ctx);
     const sessions = quota && (ctx.activeSessions ?? 0) >= MIN_SESSIONS_SHOWN
@@ -60,8 +60,13 @@ function renderQuotaWindows(ctx) {
     const barWidth = Math.min(getAdaptiveBarWidth(ctx.terminalWidth), 8);
     const windowPart = (label, percent, resetAt) => formatUsageWindowPart({ label, percent, resetAt, colors, usageBarEnabled, barWidth, forceLabel: true });
     const parts = [];
-    if (showFiveHour)
+    if (showFiveHour) {
         parts.push(windowPart("[5h]", fiveHour, ctx.usageData.fiveHourResetAt));
+    }
+    else if (fiveHour !== null) {
+        // Below its threshold the 5h window stays readable, just without bar and reset.
+        parts.push(`${label("5h", colors)} ${formatUsagePercent(fiveHour, colors)}`);
+    }
     if (showSevenDay)
         parts.push(windowPart("[wk]", sevenDay, ctx.usageData.sevenDayResetAt));
     return parts.length > 0 ? parts.join(" \u2502 ") : null;

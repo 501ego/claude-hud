@@ -547,9 +547,16 @@ test('display.contextBarFrom shows only the number below the threshold', async (
   assert.match(at(61), /Context [\u2588\u2591]+ 61%/);
 });
 
-test('renderUsageLine drops the session count when the quota is hidden', () => {
+test('renderUsageLine keeps 5h compact below its threshold, with the session count', () => {
   const stdin = { rate_limits: { five_hour: { used_percentage: 41 } } };
   const ctx = renderCtx(stdin, { usageThreshold: 50 }, { activeSessions: 3 });
+  ctx.usageData = getUsageFromStdin(stdin);
+  assert.equal(strip(renderUsageLine(ctx)), '5h 41% │ 3 sessions');
+});
+
+test('renderUsageLine drops the session count when usage is off', () => {
+  const stdin = { rate_limits: { five_hour: { used_percentage: 41 } } };
+  const ctx = renderCtx(stdin, { showUsage: false }, { activeSessions: 3 });
   ctx.usageData = getUsageFromStdin(stdin);
   assert.equal(renderUsageLine(ctx), null);
 });
@@ -559,6 +566,6 @@ test('renderUsageLine applies a separate threshold to each quota window', () => 
   const ctx = renderCtx(stdin, { usageThreshold: 50, sevenDayThreshold: 0 });
   ctx.usageData = getUsageFromStdin(stdin);
   const line = strip(renderUsageLine(ctx));
-  assert.ok(line.startsWith('[wk]') && line.includes('21%'), line);
-  assert.ok(!line.includes('[5h]'), line);
+  assert.ok(line.startsWith('5h 41% │ [wk]') && line.includes('21%'), line);
+  assert.ok(!line.includes('[5h]'), `5h below its threshold stays compact: ${line}`);
 });

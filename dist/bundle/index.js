@@ -2098,7 +2098,11 @@ function renderQuotaWindows(ctx) {
   const barWidth = Math.min(getAdaptiveBarWidth(ctx.terminalWidth), 8);
   const windowPart = (label2, percent, resetAt) => formatUsageWindowPart({ label: label2, percent, resetAt, colors, usageBarEnabled, barWidth, forceLabel: true });
   const parts = [];
-  if (showFiveHour) parts.push(windowPart("[5h]", fiveHour, ctx.usageData.fiveHourResetAt));
+  if (showFiveHour) {
+    parts.push(windowPart("[5h]", fiveHour, ctx.usageData.fiveHourResetAt));
+  } else if (fiveHour !== null) {
+    parts.push(`${label("5h", colors)} ${formatUsagePercent(fiveHour, colors)}`);
+  }
   if (showSevenDay) parts.push(windowPart("[wk]", sevenDay, ctx.usageData.sevenDayResetAt));
   return parts.length > 0 ? parts.join(" \u2502 ") : null;
 }
