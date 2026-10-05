@@ -1,11 +1,13 @@
 import type { RenderContext, AgentEntry } from '../types.js';
 import { yellow, green, magenta, label } from './colors.js';
-import { modelLabel } from './format.js';
+import { modelLabel, formatDurationMs } from './format.js';
 
 const MAX_RECENT_COMPLETED = 2;
 const MAX_AGENTS_SHOWN = 3;
 /** A background agent whose notification never arrived (session killed) is not shown forever. */
 const STALE_RUNNING_AGENT_MS = 6 * 60 * 60 * 1000;
+/** Finished agents stay visible this long, then make room. */
+const COMPLETED_AGENT_LINGER_MS = 10 * 60 * 1000;
 
 export function renderAgentsLine(ctx: RenderContext): string | null {
   const { agents } = ctx.transcript;
@@ -16,7 +18,7 @@ export function renderAgentsLine(ctx: RenderContext): string | null {
     (a) => a.status === 'running' && now - a.startTime.getTime() < STALE_RUNNING_AGENT_MS,
   );
   const recentCompleted = agents
-    .filter((a) => a.status === 'completed')
+    .filter((a) => a.status === 'completed' && now - (a.endTime ?? a.startTime).getTime() < COMPLETED_AGENT_LINGER_MS)
     .slice(-MAX_RECENT_COMPLETED);
 
   const seen = new Set<string>();
@@ -77,18 +79,5 @@ function formatElapsed(agent: AgentEntry): string {
   const now = Date.now();
   const start = agent.startTime.getTime();
   const end = agent.endTime?.getTime() ?? now;
-  const ms = Math.max(0, end - start);
-
-  if (ms < 1000) return '<1s';
-  if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
-
-  const totalSecs = Math.floor(ms / 1000);
-  const mins = Math.floor(totalSecs / 60);
-  const secs = totalSecs % 60;
-
-  if (mins < 60) return `${mins}m${secs}s`;
-
-  const hours = Math.floor(mins / 60);
-  const remainingMins = mins % 60;
-  return `${hours}h${remainingMins}m`;
+  return formatDurationMs(Math.max(0, end - start));
 }

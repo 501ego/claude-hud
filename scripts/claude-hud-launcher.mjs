@@ -4,6 +4,7 @@
 // /claude-hud:setup) so settings.json never hardcodes a plugin version dir:
 // it resolves the installed version at every invocation, surviving plugin
 // updates without re-running setup.
+// `--subagents` runs the subagentStatusLine renderer instead of the HUD.
 
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
@@ -14,6 +15,8 @@ const watchdog = setTimeout(() => process.exit(0), 5000);
 watchdog.unref();
 
 const PLUGIN_KEY = "claude-hud@claude-hud";
+const SUBAGENT_MODE = process.argv.includes("--subagents");
+const ENTRY_FILE = SUBAGENT_MODE ? "subagent-line.js" : "index.js";
 const VERSION_DIR = /^\d+(\.\d+)*$/;
 
 function getHomeDir() {
@@ -54,7 +57,7 @@ function readRecordedInstall(claudeDir) {
     const raw = JSON.parse(readFileSync(join(claudeDir, "plugins", "installed_plugins.json"), "utf8"));
     const installPath = raw?.plugins?.[PLUGIN_KEY]?.[0]?.installPath;
     if (typeof installPath !== "string") return null;
-    const entry = join(installPath, "dist", "index.js");
+    const entry = join(installPath, "dist", ENTRY_FILE);
     return existsSync(entry) ? entry : null;
   } catch {
     return null;
@@ -71,10 +74,10 @@ function scanCache(claudeDir) {
     const versions = readdirSync(cacheRoot)
       .filter((v) => VERSION_DIR.test(v))
       .filter((v) => !existsSync(join(cacheRoot, v, ".orphaned_at")))
-      .filter((v) => existsSync(join(cacheRoot, v, "dist", "index.js")))
+      .filter((v) => existsSync(join(cacheRoot, v, "dist", ENTRY_FILE)))
       .sort(compareVersions);
     if (versions.length > 0) {
-      return join(cacheRoot, versions[versions.length - 1], "dist", "index.js");
+      return join(cacheRoot, versions[versions.length - 1], "dist", ENTRY_FILE);
     }
   } catch {
     // no cache install; try the marketplace clone below
@@ -90,7 +93,7 @@ function resolveHudEntry() {
   }
 
   const marketplaceEntry = join(
-    claudeDir, "plugins", "marketplaces", "claude-hud", "dist", "index.js",
+    claudeDir, "plugins", "marketplaces", "claude-hud", "dist", ENTRY_FILE,
   );
   if (existsSync(marketplaceEntry)) {
     return marketplaceEntry;
@@ -100,9 +103,10 @@ function resolveHudEntry() {
 
 const entry = resolveHudEntry();
 if (!entry) {
-  console.log("[claude-hud] No installed version found");
+  // In subagent mode printing nothing keeps Claude Code's default rows.
+  if (!SUBAGENT_MODE) console.log("[claude-hud] No installed version found");
   process.exit(0);
 }
 
 const hud = await import(pathToFileURL(entry).href);
-await hud.main();
+await (SUBAGENT_MODE ? hud.mainSubagents() : hud.main());

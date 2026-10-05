@@ -746,6 +746,17 @@ test('renderToolsLine returns null when tools are unrecognized', () => {
   assert.equal(renderToolsLine(ctx), null);
 });
 
+/** Render with Date.now pinned, for agent fixtures timed at the epoch. */
+function atNow(ms, fn) {
+  const original = Date.now;
+  Date.now = () => ms;
+  try {
+    return fn();
+  } finally {
+    Date.now = original;
+  }
+}
+
 test('renderAgentsLine returns null when no agents exist', () => {
   const ctx = baseContext();
   assert.equal(renderAgentsLine(ctx), null);
@@ -766,7 +777,7 @@ test('renderAgentsLine renders completed agents', () => {
     },
   ];
 
-  const line = renderAgentsLine(ctx);
+  const line = atNow(1000, () => renderAgentsLine(ctx));
   assert.ok(line?.includes('explore'));
   assert.ok(line?.includes('haiku'));
 });
@@ -792,7 +803,7 @@ test('renderAgentsLine truncates long descriptions and formats elapsed time', ()
     },
   ];
 
-  const line = renderAgentsLine(ctx);
+  const line = atNow(66000, () => renderAgentsLine(ctx));
   assert.ok(line?.includes('...'));
   assert.ok(line?.includes('2s'));
   assert.ok(line?.includes('1m'));
@@ -833,7 +844,7 @@ test('renderAgentsLine formats elapsed time in hours for long-running agents', (
     },
   ];
 
-  const line = renderAgentsLine(ctx);
+  const line = atNow((2 * 60 * 60 + 6 * 60) * 1000, () => renderAgentsLine(ctx));
   assert.ok(line?.includes('2h5m'));
 });
 
@@ -849,7 +860,7 @@ test('renderAgentsLine clamps negative elapsed time to under one second', () => 
     },
   ];
 
-  const line = renderAgentsLine(ctx);
+  const line = atNow(6000, () => renderAgentsLine(ctx));
   assert.ok(line?.includes('<1s'));
 });
 

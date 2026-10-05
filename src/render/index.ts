@@ -175,7 +175,7 @@ function sliceVisible(str: string, maxVisible: number): string {
   return result;
 }
 
-function truncateToWidth(str: string, maxWidth: number): string {
+export function truncateToWidth(str: string, maxWidth: number): string {
   if (maxWidth <= 0 || visualLength(str) <= maxWidth) {
     return str;
   }

@@ -333,3 +333,87 @@ test('renderProjectLine shows effort as a word next to the model', () => {
   const ctx = renderCtx({ cwd: '/w/app', model: { display_name: 'Opus 5.5' } }, { showEffort: true }, { effortLevel: 'xhigh' });
   assert.ok(strip(renderProjectLine(ctx)).includes('[Opus 5.5] xhigh'));
 });
+
+// --- UX pass 2 ---
+
+test('renderToolsLine shows the start of a running Bash command, not a fake path', async () => {
+  const { renderToolsLine } = await import('../dist/render/tools-line.js');
+  const tools = [
+    { id: 't1', name: 'Bash', target: 'git -C C:/Users/x/Projects/app st...', status: 'running', startTime: new Date() },
+    { id: 't2', name: 'Read', target: 'C:/Users/x/Projects/app/src/very/deep/file.ts', status: 'running', startTime: new Date() },
+  ];
+  const line = strip(renderToolsLine({ transcript: { tools }, config: {} }));
+  assert.ok(line.includes('Bash: git -C C:/Users/x/Projects/ap\u2026'), line);
+  assert.ok(line.includes('Read: .../file.ts'), line);
+});
+
+test('renderAgentsLine drops completed agents after ten minutes', async () => {
+  const { renderAgentsLine } = await import('../dist/render/agents-line.js');
+  const done = (id, minutesAgo) => ({ id, type: id, status: 'completed', startTime: new Date(Date.now() - (minutesAgo + 1) * 60000), endTime: new Date(Date.now() - minutesAgo * 60000) });
+  const line = strip(renderAgentsLine({ transcript: { agents: [done('old', 30), done('fresh', 2)] }, config: {} }));
+  assert.ok(line.includes('fresh'), line);
+  assert.ok(!line.includes('old'), line);
+});
+
+test('renderSessionStatsLine gives the session name more room on wide terminals', () => {
+  const name = 'Claude HUD plugin rendimiento y mejoras visuales';
+  const narrow = strip(renderSessionStatsLine(renderCtx({ session_name: name }, { showSessionName: true }, { terminalWidth: 80 })));
+  const wide = strip(renderSessionStatsLine(renderCtx({ session_name: name }, { showSessionName: true }, { terminalWidth: 200 })));
+  assert.ok(narrow.includes('\u2026') && !narrow.includes('visuales'), narrow);
+  assert.ok(wide.includes(name), wide);
+});
+
+test('formatCacheExpiry warns only in the last two minutes of a warm cache', async () => {
+  const { formatCacheExpiry } = await import('../dist/render/lines/identity.js');
+  const now = 1_800_000_000_000;
+  const at = (secondsLeft, warm = true) => ({ stdin: { prompt_cache: { warm, expires_at: now / 1000 + secondsLeft } } });
+  assert.equal(formatCacheExpiry(at(90), now), 'cache 2m');
+  assert.equal(formatCacheExpiry(at(40), now), 'cache 40s');
+  assert.equal(formatCacheExpiry(at(600), now), null);
+  assert.equal(formatCacheExpiry(at(40, false), now), null);
+});
+
+test('renderIdentityLine grades the compact ETA', async () => {
+  const { renderIdentityLine } = await import('../dist/render/lines/identity.js');
+  const stdin = { context_window: { context_window_size: 1000000, used_percentage: 50 } };
+  const at = (eta) => renderIdentityLine(renderCtx(stdin, { showCompactEta: true }, { compactEtaMin: eta }));
+  assert.ok(at(3).includes('\x1b[38;2;240;112;144m compact in ~3m'), at(3));
+  assert.ok(at(10).includes('\x1b[38;2;245;200;122m compact in ~10m'), at(10));
+});
+
+test('renderSubagentLines emits one id/content JSON line per task', async () => {
+  const { renderSubagentLines } = await import('../dist/subagent-line.js');
+  const now = Date.parse('2026-10-05T12:00:00Z');
+  const lines = renderSubagentLines({
+    columns: 120,
+    tasks: [
+      { id: 'a1', name: 'auditor', status: 'running', description: 'Code review', startTime: now - 125000, model: 'claude-fable-5-1', effort: 'high', contextWindowSize: 1000000, tokenCount: 250000 },
+      { id: 'a2', type: 'Explore', status: 'completed', startTime: '2026-10-05T11:59:50Z' },
+      { name: 'no-id' },
+    ],
+  }, mergeConfig({}), now);
+  assert.equal(lines.length, 2);
+  const first = JSON.parse(lines[0]);
+  assert.equal(first.id, 'a1');
+  const text = strip(first.content);
+  for (const part of ['auditor', '[Fable 5.1]', 'high', '25%', '250k tok', '2m5s', ': Code review']) {
+    assert.ok(text.includes(part), `${part} missing in ${text}`);
+  }
+  assert.ok(strip(JSON.parse(lines[1]).content).includes('Explore'));
+});
+
+test('renderSubagentLines cuts rows to the panel width', async () => {
+  const { renderSubagentLines } = await import('../dist/subagent-line.js');
+  const lines = renderSubagentLines({ columns: 30, tasks: [{ id: 'x', name: 'auditor', description: 'a very long description that cannot fit' }] }, mergeConfig({}), Date.now());
+  assert.ok(strip(JSON.parse(lines[0]).content).length <= 30);
+});
+
+test('renderSubagentLines titles a real 2.1.289 task by its description and shows its activity', async () => {
+  const { renderSubagentLines } = await import('../dist/subagent-line.js');
+  const now = 1791219409920 + 61000;
+  const task = { id: 'a5c', type: 'local_agent', status: 'running', description: 'Audit vc-flow', label: 'Reviewing Figure 1', startTime: 1791219409920, model: 'claude-opus-5-5[1m]', contextWindowSize: 1000000, tokenCount: 154549, tokenSamples: [154549] };
+  const text = strip(JSON.parse(renderSubagentLines({ columns: 157, tasks: [task] }, mergeConfig({}), now)[0]).content);
+  assert.ok(text.startsWith('◐ Audit vc-flow [Opus 5.5]'), text);
+  assert.ok(text.includes('15% 155k tok 1m1s: Reviewing Figure 1'), text);
+  assert.ok(!text.includes('local_agent'), text);
+});

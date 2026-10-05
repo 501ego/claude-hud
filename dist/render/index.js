@@ -141,7 +141,7 @@ function sliceVisible(str, maxVisible) {
     }
     return result;
 }
-function truncateToWidth(str, maxWidth) {
+export function truncateToWidth(str, maxWidth) {
     if (maxWidth <= 0 || visualLength(str) <= maxWidth) {
         return str;
     }

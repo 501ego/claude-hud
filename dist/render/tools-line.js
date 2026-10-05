@@ -9,7 +9,7 @@ export function renderToolsLine(ctx) {
     const runningTools = tools.filter((t) => t.status === 'running');
     const completedTools = tools.filter((t) => t.status === 'completed' || t.status === 'error');
     for (const tool of runningTools.slice(-2)) {
-        const target = tool.target ? truncatePath(tool.target) : '';
+        const target = tool.target ? formatTarget(tool.name, tool.target) : '';
         parts.push(`${yellow('◐')} ${cyan(tool.name)}${target ? label(`: ${target}`, colors) : ''}`);
     }
     const toolCounts = new Map();
@@ -31,6 +31,19 @@ export function renderToolsLine(ctx) {
         return null;
     }
     return parts.join('  ');
+}
+const PATH_TOOLS = new Set(['Read', 'Write', 'Edit']);
+const MAX_TARGET = 30;
+/** File paths keep their filename; commands and patterns keep their beginning. */
+function formatTarget(toolName, target) {
+    if (PATH_TOOLS.has(toolName))
+        return truncatePath(target);
+    // The transcript already cuts long commands and marks the cut with "...".
+    const alreadyCut = target.endsWith('...');
+    const oneLine = target.replace(/\s+/g, ' ').replace(/\.\.\.$/, '');
+    if (!alreadyCut && oneLine.length <= MAX_TARGET)
+        return oneLine;
+    return `${oneLine.slice(0, MAX_TARGET - 1)}…`;
 }
 function truncatePath(path, maxLen = 20) {
     const normalizedPath = path.replace(/\\/g, '/');

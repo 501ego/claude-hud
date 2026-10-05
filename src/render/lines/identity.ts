@@ -1,6 +1,6 @@
 import type { RenderContext } from "../../types.js";
 import { getContextPercent, getBufferedPercent } from "../../stdin.js";
-import { coloredBar, coloredBarWithMarker, label, getContextColor, RESET } from "../colors.js";
+import { coloredBar, coloredBarWithMarker, label, getContextColor, warning, critical, RESET } from "../colors.js";
 import { getAdaptiveBarWidth } from "../../utils/terminal.js";
 import { formatTokens, formatContextValue, formatMinutes } from "../format.js";
 import { AUTOCOMPACT_BUFFER_PERCENT } from "../../constants.js";
@@ -8,6 +8,20 @@ import { buildCacheGlyph } from "../session-line.js";
 
 const DEBUG =
   process.env.DEBUG?.includes("claude-hud") || process.env.DEBUG === "*";
+
+const COMPACT_WARNING_MIN = 15;
+const COMPACT_CRITICAL_MIN = 5;
+/** Warn this long before a warm prompt cache expires: reply now or pay the re-cache. */
+const CACHE_EXPIRY_WARN_SEC = 120;
+
+/** "cache 1m" while a warm prompt cache is about to expire, else null. */
+export function formatCacheExpiry(ctx: RenderContext, nowMs: number): string | null {
+  const cache = ctx.stdin.prompt_cache;
+  if (!cache?.warm || typeof cache.expires_at !== 'number') return null;
+  const remainingSec = cache.expires_at - nowMs / 1000;
+  if (remainingSec <= 0 || remainingSec > CACHE_EXPIRY_WARN_SEC) return null;
+  return remainingSec < 60 ? `cache ${Math.ceil(remainingSec)}s` : `cache ${Math.ceil(remainingSec / 60)}m`;
+}
 
 export function renderIdentityLine(ctx: RenderContext): string {
   const rawPercent = getContextPercent(ctx.stdin);
@@ -44,7 +58,15 @@ export function renderIdentityLine(ctx: RenderContext): string {
     && ctx.compactEtaMin >= 0
     && ctx.compactEtaMin <= 120
   ) {
-    line += label(` compact in ~${formatMinutes(ctx.compactEtaMin)}`, colors);
+    const etaText = ` compact in ~${formatMinutes(ctx.compactEtaMin)}`;
+    line += ctx.compactEtaMin <= COMPACT_CRITICAL_MIN
+      ? critical(etaText, colors)
+      : ctx.compactEtaMin <= COMPACT_WARNING_MIN ? warning(etaText, colors) : label(etaText, colors);
+  }
+
+  const cacheExpiry = formatCacheExpiry(ctx, Date.now());
+  if (display?.showCacheGlyph === true && cacheExpiry) {
+    line += warning(` ${cacheExpiry}`, colors);
   }
 
   if (display?.showTokenBreakdown !== false && percent >= 85) {

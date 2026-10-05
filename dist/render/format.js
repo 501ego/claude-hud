@@ -32,6 +32,20 @@ export function modelLabel(id) {
         .replace(/-/g, ' ')
         .replace(/\b\w/g, c => c.toUpperCase());
 }
+/** Elapsed time as <1s, 42s, 5m12s or 1h9m. */
+export function formatDurationMs(ms) {
+    if (ms < 1000)
+        return '<1s';
+    if (ms < 60_000)
+        return `${Math.round(ms / 1000)}s`;
+    const totalSecs = Math.floor(ms / 1000);
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    if (mins < 60)
+        return `${mins}m${secs}s`;
+    const hours = Math.floor(mins / 60);
+    return `${hours}h${mins % 60}m`;
+}
 export function formatMinutes(totalMins) {
     const mins = Math.max(0, Math.round(totalMins));
     if (mins < 60)

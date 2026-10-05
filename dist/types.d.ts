@@ -64,6 +64,8 @@ export interface StdinData {
     prompt_cache?: {
         warm?: boolean;
         hit_ratio?: number | null;
+        /** Unix epoch seconds when the warm cache expires. */
+        expires_at?: number | null;
     } | null;
     agent?: {
         name?: string;

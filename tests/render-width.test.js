@@ -145,8 +145,8 @@ test('render wraps long lines to terminal width and keeps all activity lines vis
   ];
   ctx.transcript.agents = [
     { id: 'agent-1', type: 'plan-a', status: 'running', startTime: new Date(Date.now() - 5000) },
-    { id: 'agent-2', type: 'plan-b', status: 'completed', startTime: new Date(0), endTime: new Date(3000) },
-    { id: 'agent-3', type: 'plan-c', status: 'completed', startTime: new Date(0), endTime: new Date(3500) },
+    { id: 'agent-2', type: 'plan-b', status: 'completed', startTime: new Date(Date.now() - 6000), endTime: new Date(Date.now() - 3000) },
+    { id: 'agent-3', type: 'plan-c', status: 'completed', startTime: new Date(Date.now() - 6000), endTime: new Date(Date.now() - 2500) },
   ];
   ctx.transcript.todos = [
     { content: 'todo-marker', status: 'in_progress' },

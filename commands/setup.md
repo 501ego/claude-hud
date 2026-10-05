@@ -655,3 +655,16 @@ Place this file at `~/.claude/plugins/claude-hud/config.json`. Changes take effe
 | `pet.rightMargin` | `number` | `8` | Columns kept free at the right edge |
 | `pet.roamWidth` | `number` | `26` | Strip width (sprite + patrol room) |
 | `pet.debug` | `boolean` | `false` | Append a width-diagnostic line |
+
+## Subagent rows (optional)
+
+Claude Code can render each row of the agent panel through a script. claude-hud ships one: the task, model, effort, a context bar with percent and tokens, elapsed time while running, and the current activity. Add to `settings.json`, using the same `node` and launcher paths as `statusLine`:
+
+```json
+"subagentStatusLine": {
+  "type": "command",
+  "command": "\"<node>\" \"<claude dir>/scripts/claude-hud-launcher.mjs\" --subagents"
+}
+```
+
+Printing nothing for a task keeps Claude Code's default row, so a failure never hides the panel.

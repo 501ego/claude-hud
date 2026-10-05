@@ -34,7 +34,7 @@ export function renderSessionStatsLine(ctx: RenderContext): string | null {
 
   const sessionName = ctx.stdin?.session_name ?? ctx.transcript.sessionName;
   if (display?.showSessionName === true && sessionName) {
-    parts.push(truncateName(sessionName));
+    parts.push(truncateName(sessionName, ctx.terminalWidth));
   }
 
   if (display?.showDuration !== false && ctx.sessionDuration) {
@@ -101,8 +101,14 @@ export function renderSessionStatsLine(ctx: RenderContext): string | null {
   return `${label('Session', colors)} ${parts.join(' │ ')}`;
 }
 
-const MAX_SESSION_NAME = 30;
+const MIN_SESSION_NAME = 20;
+const MAX_SESSION_NAME = 60;
+/** Share of the line the name may take; the rest is duration, tokens and cost. */
+const SESSION_NAME_WIDTH_SHARE = 0.3;
 
-function truncateName(name: string): string {
-  return name.length <= MAX_SESSION_NAME ? name : `${name.slice(0, MAX_SESSION_NAME - 3)}...`;
+function truncateName(name: string, terminalWidth: number): string {
+  const budget = terminalWidth > 0
+    ? Math.min(MAX_SESSION_NAME, Math.max(MIN_SESSION_NAME, Math.floor(terminalWidth * SESSION_NAME_WIDTH_SHARE)))
+    : MIN_SESSION_NAME;
+  return name.length <= budget ? name : `${name.slice(0, budget - 1)}…`;
 }
