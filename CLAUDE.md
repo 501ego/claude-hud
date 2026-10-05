@@ -29,7 +29,6 @@ node dist/index.js --test
 ```
 Claude Code → stdin JSON → parse → render lines → stdout → Claude Code displays
            ↘ transcript_path → parse JSONL → tools/agents/todos/tokens
-           ↘ usage-state.json ← writeUsageState (per reset-window) → claude-notify.py
 ```
 
 **Key insight**: Statusline invoke every ~300ms, fresh process each call:
@@ -65,15 +64,11 @@ Git status disk-cached 5s TTL (state/git-cache.ts) — avoid 4 git subprocess pe
 
 `claude-config-dir.ts` single source: `getHomeDir()` prefer `$HOME` when valid dir (tests set it; Windows `os.homedir()` ignore it), else `os.homedir()`. `CLAUDE_CONFIG_DIR` env override `.claude` location. Never call `os.homedir()` direct elsewhere.
 
-### Usage State + Notifier
-
-`writeUsageState` (index.ts) write `~/.claude/plugins/claude-hud/usage-state.json` version 2: `windows[]` keyed by (kind, resetAt) — concurrent sessions on DIFFERENT rate-limit pools upsert own window, no clobber. Write deduped vs file content. `scripts/claude-notify.py` (cron / Windows scheduled task, every minute) iterate all windows, fire desktop notification + sound on quota reset. `notifications.soundFile` config flow through state.
-
 ### File Structure
 
 ```
 src/
-├── index.ts           # Entry point, --test mode, usage-state writer
+├── index.ts           # Entry point, --test mode
 ├── stdin.ts           # Parse Claude's JSON input + rate limits
 ├── transcript.ts      # Parse transcript JSONL (cached)
 ├── config-reader.ts   # Count MCP/rules/hooks configs (cached)
@@ -111,8 +106,7 @@ src/
         ├── memory.ts     # Memory usage (opt-in)
         └── environment.ts # Config counts (opt-in)
 scripts/
-├── claude-hud-launcher.mjs # Statusline entry: resolve newest installed version, import dist
-└── claude-notify.py        # Cross-platform usage-reset notifier (Linux/macOS/Windows)
+└── claude-hud-launcher.mjs # Statusline entry: resolve installed version, import dist (bundle first)
 ```
 
 ### Output Format (default expanded layout)

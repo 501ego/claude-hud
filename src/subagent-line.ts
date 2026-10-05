@@ -2,7 +2,7 @@ import { readStdin } from './stdin.js';
 import { loadConfig } from './config.js';
 import type { HudConfig } from './config.js';
 import { coloredBar, label, magenta, yellow, green, dim } from './render/colors.js';
-import { formatDurationMs, formatTokens, modelLabel } from './render/format.js';
+import { formatDurationMs, formatTokens, modelLabel, sparkline } from './render/format.js';
 import { truncateToWidth } from './render/index.js';
 
 /** One row of the agent panel, as Claude Code sends it to `subagentStatusLine`. */
@@ -28,8 +28,18 @@ export interface SubagentInput {
 }
 
 const CONTEXT_BAR_WIDTH = 6;
+/** Token deltas over the latest samples: shows whether the agent is still producing. */
+const TREND_SAMPLES = 6;
+const MIN_TREND_SAMPLES = 3;
 const DEFAULT_COLUMNS = 100;
 const EPOCH_SECONDS_LIMIT = 1e11;
+
+function tokenTrend(samples: SubagentTask['tokenSamples']): string {
+  if (!Array.isArray(samples) || samples.length < MIN_TREND_SAMPLES) return '';
+  const recent = samples.slice(-(TREND_SAMPLES + 1)).filter((v) => typeof v === 'number');
+  const deltas = recent.slice(1).map((v, i) => Math.max(0, v - recent[i]));
+  return deltas.length >= MIN_TREND_SAMPLES - 1 ? sparkline(deltas, deltas.length) : '';
+}
 
 /** startTime may arrive as epoch ms, epoch seconds or an ISO string. */
 function parseStartMs(value: SubagentTask['startTime']): number | null {
@@ -73,6 +83,8 @@ export function renderSubagentRow(task: SubagentTask, columns: number, config: H
 
   const context = contextSegment(task, colors);
   if (context) parts.push(context);
+  const trend = isRunning ? tokenTrend(task.tokenSamples) : '';
+  if (trend) parts.push(dim(trend));
 
   // Finished tasks carry no end time, so a clock would keep counting: show it only while running.
   const startMs = parseStartMs(task.startTime);

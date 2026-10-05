@@ -166,14 +166,6 @@ var DEFAULT_CONFIG = {
     roamWidth: 26,
     debug: false
   },
-  notifications: {
-    enabled: false,
-    onUsageReset: true,
-    methods: ["notify-send", "bell"],
-    minutesBefore: 0,
-    resumeCommand: "",
-    soundFile: null
-  },
   gitStatus: {
     enabled: true,
     showDirty: true,
@@ -389,16 +381,7 @@ function mergeConfig(userConfig) {
     roamWidth: typeof p.roamWidth === "number" && Number.isFinite(p.roamWidth) && p.roamWidth >= 13 ? Math.floor(p.roamWidth) : DEFAULT_CONFIG.pet.roamWidth,
     debug: typeof p.debug === "boolean" ? p.debug : DEFAULT_CONFIG.pet.debug
   };
-  const n = migrated.notifications ?? {};
-  const notifications = {
-    enabled: typeof n.enabled === "boolean" ? n.enabled : DEFAULT_CONFIG.notifications.enabled,
-    onUsageReset: typeof n.onUsageReset === "boolean" ? n.onUsageReset : DEFAULT_CONFIG.notifications.onUsageReset,
-    methods: Array.isArray(n.methods) ? n.methods : DEFAULT_CONFIG.notifications.methods,
-    minutesBefore: typeof n.minutesBefore === "number" ? n.minutesBefore : DEFAULT_CONFIG.notifications.minutesBefore,
-    resumeCommand: typeof n.resumeCommand === "string" ? n.resumeCommand : DEFAULT_CONFIG.notifications.resumeCommand,
-    soundFile: typeof n.soundFile === "string" && n.soundFile.trim() !== "" ? n.soundFile : DEFAULT_CONFIG.notifications.soundFile
-  };
-  return { lineLayout, showSeparators, pathLevels, elementOrder, gitStatus, display, colors, terminalWidth, notifications, pet };
+  return { lineLayout, showSeparators, pathLevels, elementOrder, gitStatus, display, colors, terminalWidth, pet };
 }
 async function loadConfig() {
   const configPath = getConfigPath();
@@ -496,6 +479,18 @@ function formatTokens(n) {
 function modelLabel(id) {
   return id.replace(/\[[^\]]*\]$/, "").replace(/^claude-/, "").replace(/-\d{8}$/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/-(\d+)$/, " $1").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
+var SPARK_LEVELS = ["\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587"];
+function sparkline(series, cols = 4) {
+  if (series.length === 0) return "";
+  const max = Math.max(...series);
+  const level = (v) => max <= 0 ? 0 : Math.round(Math.max(0, v) / max * (SPARK_LEVELS.length - 1));
+  const out = [];
+  for (let i = 0; i < cols; i++) {
+    const idx = cols === 1 ? series.length - 1 : Math.round(i / (cols - 1) * (series.length - 1));
+    out.push(SPARK_LEVELS[level(series[idx])]);
+  }
+  return out.join("");
+}
 function formatDurationMs(ms) {
   if (ms < 1e3) return "<1s";
   if (ms < 6e4) return `${Math.round(ms / 1e3)}s`;
@@ -552,6 +547,10 @@ var readMacOSMemory = () => {
   }
 };
 var readMemory = process.platform === "darwin" ? readMacOSMemory : readDefaultMemory;
+
+// src/render/lines/session.ts
+var MIN_RATE_DURATION_MS = 10 * 60 * 1e3;
+var MS_PER_HOUR = 60 * 60 * 1e3;
 
 // src/render/pet.ts
 var PET_SPRITE_WIDTH = 12;
@@ -1521,8 +1520,16 @@ function truncateToWidth(str, maxWidth) {
 
 // src/subagent-line.ts
 var CONTEXT_BAR_WIDTH = 6;
+var TREND_SAMPLES = 6;
+var MIN_TREND_SAMPLES = 3;
 var DEFAULT_COLUMNS = 100;
 var EPOCH_SECONDS_LIMIT = 1e11;
+function tokenTrend(samples) {
+  if (!Array.isArray(samples) || samples.length < MIN_TREND_SAMPLES) return "";
+  const recent = samples.slice(-(TREND_SAMPLES + 1)).filter((v) => typeof v === "number");
+  const deltas = recent.slice(1).map((v, i) => Math.max(0, v - recent[i]));
+  return deltas.length >= MIN_TREND_SAMPLES - 1 ? sparkline(deltas, deltas.length) : "";
+}
 function parseStartMs(value) {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) {
     return value < EPOCH_SECONDS_LIMIT ? value * 1e3 : value;
@@ -1554,6 +1561,8 @@ function renderSubagentRow(task, columns, config, nowMs) {
   if (task.effort !== void 0 && task.effort !== "") parts.push(dim(String(task.effort)));
   const context = contextSegment(task, colors);
   if (context) parts.push(context);
+  const trend = isRunning ? tokenTrend(task.tokenSamples) : "";
+  if (trend) parts.push(dim(trend));
   const startMs = parseStartMs(task.startTime);
   if (isRunning && startMs !== null) parts.push(label(formatDurationMs(Math.max(0, nowMs - startMs)), colors));
   let row = parts.join(" ");

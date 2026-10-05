@@ -6,9 +6,9 @@ import { getGitStatus } from "./git.js";
 import { loadConfig } from "./config.js";
 import { getMemoryUsage } from "./memory.js";
 import { fileURLToPath } from "node:url";
-import { realpathSync, writeFileSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import { realpathSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getClaudeConfigDir, getHomeDir, getHudPluginDir } from "./claude-config-dir.js";
+import { getClaudeConfigDir, getHomeDir } from "./claude-config-dir.js";
 import { readBurnSamples, readBurnTrend, writeBurnSamples } from "./state/burn-samples.js";
 import { recordTrendSample, readTrendRatePerMin } from "./state/trend-samples.js";
 import { getGitStatusCached } from "./state/git-cache.js";
@@ -229,7 +229,6 @@ export async function main(overrides = {}) {
             activeSessions: usageData ? countActiveSessions(deps.now()) : 0,
             pet,
         };
-        writeUsageState(usageData, config);
         sweepStaleCaches();
         deps.render(ctx);
     }
@@ -250,79 +249,6 @@ export function formatSessionDuration(sessionStart, now = () => Date.now()) {
     const hours = Math.floor(mins / 60);
     const remainingMins = mins % 60;
     return `${hours}h${remainingMins}m`;
-}
-const USAGE_WINDOW_RETENTION_MS = 24 * 60 * 60 * 1000;
-function writeUsageState(usageData, config) {
-    if (!usageData)
-        return;
-    try {
-        const statePath = join(getHudPluginDir(getHomeDir()), 'usage-state.json');
-        let existing = {};
-        try {
-            existing = JSON.parse(readFileSync(statePath, 'utf8'));
-        }
-        catch {
-            existing = {};
-        }
-        const nowIso = new Date().toISOString();
-        const merged = new Map();
-        const prevWindows = Array.isArray(existing.windows) ? existing.windows : [];
-        for (const w of prevWindows) {
-            if (!w || (w.kind !== '5h' && w.kind !== '7d') || typeof w.percent !== 'number')
-                continue;
-            merged.set(`${w.kind}|${w.resetAt ?? ''}`, w);
-        }
-        const current = [
-            { kind: '5h', percent: usageData.fiveHour, resetAt: usageData.fiveHourResetAt?.toISOString() ?? null },
-            { kind: '7d', percent: usageData.sevenDay, resetAt: usageData.sevenDayResetAt?.toISOString() ?? null },
-        ];
-        for (const c of current) {
-            if (c.percent === null || c.percent === undefined)
-                continue;
-            const key = `${c.kind}|${c.resetAt ?? ''}`;
-            const prev = merged.get(key);
-            if (prev && prev.percent === c.percent)
-                continue;
-            merged.set(key, { kind: c.kind, percent: c.percent, resetAt: c.resetAt, updatedAt: nowIso });
-        }
-        const cutoff = Date.now() - USAGE_WINDOW_RETENTION_MS;
-        const windows = [...merged.values()].filter((w) => {
-            if (!w.resetAt)
-                return true;
-            const t = Date.parse(w.resetAt);
-            return Number.isNaN(t) || t >= cutoff;
-        });
-        const state = {
-            version: 2,
-            windows,
-            notifications: config.notifications,
-            updatedAt: existing.updatedAt ?? nowIso,
-        };
-        const candidate = JSON.stringify({ ...state, updatedAt: null });
-        const previous = JSON.stringify({
-            version: existing.version,
-            windows: existing.windows,
-            notifications: existing.notifications,
-            updatedAt: null,
-        });
-        if (candidate === previous)
-            return;
-        state.updatedAt = nowIso;
-        const tmpPath = `${statePath}.${process.pid}.tmp`;
-        writeFileSync(tmpPath, JSON.stringify(state), 'utf8');
-        try {
-            renameSync(tmpPath, statePath);
-        }
-        catch {
-            // Another reader (notifier, antivirus) can hold the target on Windows.
-            try {
-                unlinkSync(tmpPath);
-            }
-            catch { /* best effort */ }
-        }
-    }
-    catch {
-    }
 }
 const scriptPath = fileURLToPath(import.meta.url);
 const argvPath = process.argv[1];

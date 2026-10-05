@@ -27,14 +27,6 @@ export const DEFAULT_CONFIG = {
         roamWidth: 26,
         debug: false,
     },
-    notifications: {
-        enabled: false,
-        onUsageReset: true,
-        methods: ['notify-send', 'bell'],
-        minutesBefore: 0,
-        resumeCommand: '',
-        soundFile: null,
-    },
     gitStatus: {
         enabled: true,
         showDirty: true,
@@ -356,16 +348,7 @@ export function mergeConfig(userConfig) {
             : DEFAULT_CONFIG.pet.roamWidth,
         debug: typeof p.debug === 'boolean' ? p.debug : DEFAULT_CONFIG.pet.debug,
     };
-    const n = migrated.notifications ?? {};
-    const notifications = {
-        enabled: typeof n.enabled === 'boolean' ? n.enabled : DEFAULT_CONFIG.notifications.enabled,
-        onUsageReset: typeof n.onUsageReset === 'boolean' ? n.onUsageReset : DEFAULT_CONFIG.notifications.onUsageReset,
-        methods: Array.isArray(n.methods) ? n.methods : DEFAULT_CONFIG.notifications.methods,
-        minutesBefore: typeof n.minutesBefore === 'number' ? n.minutesBefore : DEFAULT_CONFIG.notifications.minutesBefore,
-        resumeCommand: typeof n.resumeCommand === 'string' ? n.resumeCommand : DEFAULT_CONFIG.notifications.resumeCommand,
-        soundFile: typeof n.soundFile === 'string' && n.soundFile.trim() !== '' ? n.soundFile : DEFAULT_CONFIG.notifications.soundFile,
-    };
-    return { lineLayout, showSeparators, pathLevels, elementOrder, gitStatus, display, colors, terminalWidth, notifications, pet };
+    return { lineLayout, showSeparators, pathLevels, elementOrder, gitStatus, display, colors, terminalWidth, pet };
 }
 export async function loadConfig() {
     const configPath = getConfigPath();

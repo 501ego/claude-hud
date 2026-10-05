@@ -31,7 +31,9 @@ export function renderProjectLine(ctx: RenderContext): string | null {
 
   if (showGit && ctx.gitStatus) {
     const branchText = ctx.gitStatus.branch + ((gitConfig?.showDirty ?? true) && ctx.gitStatus.isDirty ? '*' : '');
-    const coloredBranch = gitBranchColor(branchText, colors);
+    // Inside a linked worktree the branch alone does not say which checkout this is.
+    const worktree = ctx.stdin.workspace?.git_worktree ?? ctx.stdin.worktree?.name;
+    const coloredBranch = gitBranchColor(branchText, colors) + (worktree ? dim(` wt:${worktree}`) : '');
     const linkedBranch = ctx.gitStatus.branchUrl ? hyperlink(ctx.gitStatus.branchUrl, coloredBranch) : coloredBranch;
     const gitInner: string[] = [linkedBranch];
 
@@ -96,7 +98,11 @@ function formatPrBadge(ctx: RenderContext, colors: RenderContext['config']['colo
   if (!pr?.number) return '';
   const prefix = pr.kind === 'mr' ? '!' : '#';
   const glyph = pr.review_state ? PR_REVIEW_GLYPHS[pr.review_state] ?? '' : '';
-  const text = gitBranchColor(`${prefix}${pr.number}${glyph ? ` ${glyph}` : ''}`, colors);
+  const raw = `${prefix}${pr.number}${glyph ? ` ${glyph}` : ''}`;
+  const text = pr.review_state === 'approved' ? green(raw)
+    : pr.review_state === 'changes_requested' ? red(raw)
+    : pr.review_state === 'draft' ? dim(raw)
+    : gitBranchColor(raw, colors);
   return pr.url ? hyperlink(pr.url, text) : text;
 }
 

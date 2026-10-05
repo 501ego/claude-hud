@@ -51,21 +51,12 @@ export interface PetConfig {
     /** Append a diagnostic line with detected width / anchor / pet state */
     debug: boolean;
 }
-export interface NotificationsConfig {
-    enabled: boolean;
-    onUsageReset: boolean;
-    methods: Array<'notify-send' | 'warp' | 'bell'>;
-    minutesBefore: number;
-    resumeCommand: string;
-    soundFile: string | null;
-}
 export interface HudConfig {
     lineLayout: LineLayoutType;
     showSeparators: boolean;
     pathLevels: 1 | 2 | 3;
     terminalWidth?: number;
     elementOrder: HudElement[];
-    notifications: NotificationsConfig;
     pet: PetConfig;
     gitStatus: {
         enabled: boolean;

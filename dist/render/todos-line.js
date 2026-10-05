@@ -1,4 +1,5 @@
-import { yellow, green, label } from "./colors.js";
+import { yellow, green, label, quotaBar } from "./colors.js";
+const TODO_BAR_WIDTH = 5;
 export function renderTodosLine(ctx) {
     const { todos } = ctx.transcript;
     const colors = ctx.config?.colors;
@@ -15,7 +16,8 @@ export function renderTodosLine(ctx) {
         return null;
     }
     const content = truncateContent(inProgress.content);
-    const progress = label(`(${completed}/${total})`, colors);
+    const bar = quotaBar(total > 0 ? (completed / total) * 100 : 0, TODO_BAR_WIDTH, colors);
+    const progress = `${bar} ${label(`${completed}/${total}`, colors)}`;
     return `${yellow("▸")} ${content} ${progress}`;
 }
 function truncateContent(content, maxLen = 50) {

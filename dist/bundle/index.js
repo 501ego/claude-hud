@@ -869,14 +869,6 @@ var DEFAULT_CONFIG = {
     roamWidth: 26,
     debug: false
   },
-  notifications: {
-    enabled: false,
-    onUsageReset: true,
-    methods: ["notify-send", "bell"],
-    minutesBefore: 0,
-    resumeCommand: "",
-    soundFile: null
-  },
   gitStatus: {
     enabled: true,
     showDirty: true,
@@ -1092,16 +1084,7 @@ function mergeConfig(userConfig) {
     roamWidth: typeof p.roamWidth === "number" && Number.isFinite(p.roamWidth) && p.roamWidth >= 13 ? Math.floor(p.roamWidth) : DEFAULT_CONFIG.pet.roamWidth,
     debug: typeof p.debug === "boolean" ? p.debug : DEFAULT_CONFIG.pet.debug
   };
-  const n = migrated.notifications ?? {};
-  const notifications = {
-    enabled: typeof n.enabled === "boolean" ? n.enabled : DEFAULT_CONFIG.notifications.enabled,
-    onUsageReset: typeof n.onUsageReset === "boolean" ? n.onUsageReset : DEFAULT_CONFIG.notifications.onUsageReset,
-    methods: Array.isArray(n.methods) ? n.methods : DEFAULT_CONFIG.notifications.methods,
-    minutesBefore: typeof n.minutesBefore === "number" ? n.minutesBefore : DEFAULT_CONFIG.notifications.minutesBefore,
-    resumeCommand: typeof n.resumeCommand === "string" ? n.resumeCommand : DEFAULT_CONFIG.notifications.resumeCommand,
-    soundFile: typeof n.soundFile === "string" && n.soundFile.trim() !== "" ? n.soundFile : DEFAULT_CONFIG.notifications.soundFile
-  };
-  return { lineLayout, showSeparators, pathLevels, elementOrder, gitStatus, display, colors, terminalWidth, notifications, pet };
+  return { lineLayout, showSeparators, pathLevels, elementOrder, gitStatus, display, colors, terminalWidth, pet };
 }
 async function loadConfig() {
   const configPath = getConfigPath();
@@ -1427,6 +1410,18 @@ function formatContextValue(ctx, percent, mode) {
 }
 function modelLabel(id) {
   return id.replace(/\[[^\]]*\]$/, "").replace(/^claude-/, "").replace(/-\d{8}$/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/-(\d+)$/, " $1").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+var SPARK_LEVELS = ["\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587"];
+function sparkline(series, cols = 4) {
+  if (series.length === 0) return "";
+  const max = Math.max(...series);
+  const level = (v) => max <= 0 ? 0 : Math.round(Math.max(0, v) / max * (SPARK_LEVELS.length - 1));
+  const out = [];
+  for (let i = 0; i < cols; i++) {
+    const idx = cols === 1 ? series.length - 1 : Math.round(i / (cols - 1) * (series.length - 1));
+    out.push(SPARK_LEVELS[level(series[idx])]);
+  }
+  return out.join("");
 }
 function formatDurationMs(ms) {
   if (ms < 1e3) return "<1s";
@@ -1812,6 +1807,7 @@ function formatElapsed(agent) {
 }
 
 // src/render/todos-line.ts
+var TODO_BAR_WIDTH = 5;
 function renderTodosLine(ctx) {
   const { todos } = ctx.transcript;
   const colors = ctx.config?.colors;
@@ -1828,7 +1824,8 @@ function renderTodosLine(ctx) {
     return null;
   }
   const content = truncateContent(inProgress.content);
-  const progress = label(`(${completed}/${total})`, colors);
+  const bar = quotaBar(total > 0 ? completed / total * 100 : 0, TODO_BAR_WIDTH, colors);
+  const progress = `${bar} ${label(`${completed}/${total}`, colors)}`;
   return `${yellow("\u25B8")} ${content} ${progress}`;
 }
 function truncateContent(content, maxLen = 50) {
@@ -1915,7 +1912,8 @@ function renderProjectLine(ctx) {
   const showGit = gitConfig?.enabled ?? true;
   if (showGit && ctx.gitStatus) {
     const branchText = ctx.gitStatus.branch + ((gitConfig?.showDirty ?? true) && ctx.gitStatus.isDirty ? "*" : "");
-    const coloredBranch = gitBranch(branchText, colors);
+    const worktree = ctx.stdin.workspace?.git_worktree ?? ctx.stdin.worktree?.name;
+    const coloredBranch = gitBranch(branchText, colors) + (worktree ? dim(` wt:${worktree}`) : "");
     const linkedBranch = ctx.gitStatus.branchUrl ? hyperlink(ctx.gitStatus.branchUrl, coloredBranch) : coloredBranch;
     const gitInner = [linkedBranch];
     if (gitConfig?.showAheadBehind) {
@@ -1968,7 +1966,8 @@ function formatPrBadge(ctx, colors) {
   if (!pr?.number) return "";
   const prefix = pr.kind === "mr" ? "!" : "#";
   const glyph = pr.review_state ? PR_REVIEW_GLYPHS[pr.review_state] ?? "" : "";
-  const text = gitBranch(`${prefix}${pr.number}${glyph ? ` ${glyph}` : ""}`, colors);
+  const raw = `${prefix}${pr.number}${glyph ? ` ${glyph}` : ""}`;
+  const text = pr.review_state === "approved" ? green(raw) : pr.review_state === "changes_requested" ? red(raw) : pr.review_state === "draft" ? dim(raw) : gitBranch(raw, colors);
   return pr.url ? hyperlink(pr.url, text) : text;
 }
 function formatAheadCount(ahead, gitConfig, colors) {
@@ -2227,18 +2226,12 @@ function renderMemoryLine(ctx) {
 }
 
 // src/render/lines/session.ts
-var SPARK_LEVELS = ["\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587"];
 var LIMIT_CRITICAL_MIN = 15;
-function seriesToSparkline(series) {
-  const max = Math.max(...series);
-  const normalize2 = (v) => max <= 0 ? 0 : Math.round(Math.max(0, v) / max * (SPARK_LEVELS.length - 1));
-  const cols = 4;
-  const sampled = [];
-  for (let i = 0; i < cols; i++) {
-    const idx = Math.round(i / (cols - 1) * (series.length - 1));
-    sampled.push(normalize2(series[Math.min(idx, series.length - 1)]));
-  }
-  return sampled.map((l) => SPARK_LEVELS[l]).join("");
+var MIN_RATE_DURATION_MS = 10 * 60 * 1e3;
+var MS_PER_HOUR = 60 * 60 * 1e3;
+function formatSpendRate(cost, durationMs) {
+  if (typeof durationMs !== "number" || durationMs < MIN_RATE_DURATION_MS) return "";
+  return `$${Math.round(cost / (durationMs / MS_PER_HOUR))}/h`;
 }
 function formatTokenCount(total) {
   if (total >= 1e6) return `${(total / 1e6).toFixed(1)}M`;
@@ -2285,9 +2278,10 @@ function renderSessionStatsLine(ctx) {
       const tokStr = formatTokenCount(totalTokens);
       const tokDisplay = display?.showBurnHeat === true && ctx.burnRate != null ? `${burnHeatColor(ctx.burnRate, colors)}${tokStr}${RESET}` : tokStr;
       const reported = getReportedCost(ctx.stdin);
-      const costStr = reported !== null ? ` $${reported.toFixed(2)}` : costKnown ? ` \u2248 ${rateUncertain ? "~$" : "$"}${totalCost.toFixed(2)}` : "";
-      const sparkline = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0 ? ` ${seriesToSparkline(ctx.burnTrend)}` : "";
-      parts.push(`${tokDisplay} tok${costStr}${sparkline}`);
+      const rate = reported !== null ? formatSpendRate(reported, ctx.stdin?.cost?.total_duration_ms) : "";
+      const costStr = reported !== null ? ` $${reported.toFixed(2)}${rate ? label(` \xB7 ${rate}`, colors) : ""}` : costKnown ? ` \u2248 ${rateUncertain ? "~$" : "$"}${totalCost.toFixed(2)}` : "";
+      const sparkPart = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0 ? ` ${sparkline(ctx.burnTrend)}` : "";
+      parts.push(`${tokDisplay} tok${costStr}${sparkPart}`);
     }
   }
   if (display?.showLinesChanged === true) {
@@ -4312,7 +4306,7 @@ function applyLineDiffsToFiles(files, perFileDiff) {
 
 // src/index.ts
 import { fileURLToPath } from "node:url";
-import { realpathSync as realpathSync2, writeFileSync as writeFileSync9, readFileSync as readFileSync9, renameSync, unlinkSync as unlinkSync2 } from "node:fs";
+import { realpathSync as realpathSync2, readFileSync as readFileSync9 } from "node:fs";
 import { join as join13 } from "node:path";
 
 // src/state/burn-samples.ts
@@ -4469,9 +4463,7 @@ import * as fs8 from "node:fs";
 import * as path10 from "node:path";
 var SWEEP_INTERVAL_MS = 60 * 60 * 1e3;
 var MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
-var TMP_MAX_AGE_MS = 60 * 60 * 1e3;
 var CACHE_DIRS = ["transcript-cache", "burn-samples", "trend-samples", "git-cache", "config-cache"];
-var ORPHAN_TMP_PATTERN = /\.\d+\.tmp$/;
 function unlinkIfOlder(filePath, now, maxAgeMs) {
   try {
     const stat = fs8.statSync(filePath);
@@ -4504,11 +4496,6 @@ function sweepStaleCaches() {
       const subDir = path10.join(dir, sub);
       for (const name of listDir(subDir)) {
         unlinkIfOlder(path10.join(subDir, name), now, MAX_AGE_MS);
-      }
-    }
-    for (const name of listDir(dir)) {
-      if (ORPHAN_TMP_PATTERN.test(name)) {
-        unlinkIfOlder(path10.join(dir, name), now, TMP_MAX_AGE_MS);
       }
     }
   } catch {
@@ -4917,7 +4904,6 @@ async function main(overrides = {}) {
       activeSessions: usageData ? countActiveSessions(deps.now()) : 0,
       pet
     };
-    writeUsageState(usageData, config);
     sweepStaleCaches();
     deps.render(ctx);
   } catch (error) {
@@ -4938,69 +4924,6 @@ function formatSessionDuration(sessionStart, now = () => Date.now()) {
   const hours = Math.floor(mins / 60);
   const remainingMins = mins % 60;
   return `${hours}h${remainingMins}m`;
-}
-var USAGE_WINDOW_RETENTION_MS = 24 * 60 * 60 * 1e3;
-function writeUsageState(usageData, config) {
-  if (!usageData) return;
-  try {
-    const statePath = join13(getHudPluginDir(getHomeDir()), "usage-state.json");
-    let existing = {};
-    try {
-      existing = JSON.parse(readFileSync9(statePath, "utf8"));
-    } catch {
-      existing = {};
-    }
-    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const merged = /* @__PURE__ */ new Map();
-    const prevWindows = Array.isArray(existing.windows) ? existing.windows : [];
-    for (const w of prevWindows) {
-      if (!w || w.kind !== "5h" && w.kind !== "7d" || typeof w.percent !== "number") continue;
-      merged.set(`${w.kind}|${w.resetAt ?? ""}`, w);
-    }
-    const current = [
-      { kind: "5h", percent: usageData.fiveHour, resetAt: usageData.fiveHourResetAt?.toISOString() ?? null },
-      { kind: "7d", percent: usageData.sevenDay, resetAt: usageData.sevenDayResetAt?.toISOString() ?? null }
-    ];
-    for (const c of current) {
-      if (c.percent === null || c.percent === void 0) continue;
-      const key = `${c.kind}|${c.resetAt ?? ""}`;
-      const prev = merged.get(key);
-      if (prev && prev.percent === c.percent) continue;
-      merged.set(key, { kind: c.kind, percent: c.percent, resetAt: c.resetAt, updatedAt: nowIso });
-    }
-    const cutoff = Date.now() - USAGE_WINDOW_RETENTION_MS;
-    const windows = [...merged.values()].filter((w) => {
-      if (!w.resetAt) return true;
-      const t = Date.parse(w.resetAt);
-      return Number.isNaN(t) || t >= cutoff;
-    });
-    const state = {
-      version: 2,
-      windows,
-      notifications: config.notifications,
-      updatedAt: existing.updatedAt ?? nowIso
-    };
-    const candidate = JSON.stringify({ ...state, updatedAt: null });
-    const previous = JSON.stringify({
-      version: existing.version,
-      windows: existing.windows,
-      notifications: existing.notifications,
-      updatedAt: null
-    });
-    if (candidate === previous) return;
-    state.updatedAt = nowIso;
-    const tmpPath = `${statePath}.${process.pid}.tmp`;
-    writeFileSync9(tmpPath, JSON.stringify(state), "utf8");
-    try {
-      renameSync(tmpPath, statePath);
-    } catch {
-      try {
-        unlinkSync2(tmpPath);
-      } catch {
-      }
-    }
-  } catch {
-  }
 }
 var scriptPath = fileURLToPath(import.meta.url);
 var argvPath = process.argv[1];

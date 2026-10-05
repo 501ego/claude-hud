@@ -40,6 +40,22 @@ export function modelLabel(id: string): string {
     .replace(/\b\w/g, c => c.toUpperCase());
 }
 
+const SPARK_LEVELS = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
+
+/** Block sparkline of `cols` samples; bars scale from zero, so steady values read as height. */
+export function sparkline(series: number[], cols: number = 4): string {
+  if (series.length === 0) return '';
+  const max = Math.max(...series);
+  const level = (v: number): number =>
+    max <= 0 ? 0 : Math.round((Math.max(0, v) / max) * (SPARK_LEVELS.length - 1));
+  const out: string[] = [];
+  for (let i = 0; i < cols; i++) {
+    const idx = cols === 1 ? series.length - 1 : Math.round((i / (cols - 1)) * (series.length - 1));
+    out.push(SPARK_LEVELS[level(series[idx])]);
+  }
+  return out.join('');
+}
+
 /** Elapsed time as <1s, 42s, 5m12s or 1h9m. */
 export function formatDurationMs(ms: number): string {
   if (ms < 1000) return '<1s';

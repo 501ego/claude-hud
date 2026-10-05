@@ -3,9 +3,7 @@ import * as path from 'node:path';
 import { getHudPluginDir, getHomeDir } from '../claude-config-dir.js';
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const TMP_MAX_AGE_MS = 60 * 60 * 1000;
 const CACHE_DIRS = ['transcript-cache', 'burn-samples', 'trend-samples', 'git-cache', 'config-cache'];
-const ORPHAN_TMP_PATTERN = /\.\d+\.tmp$/;
 function unlinkIfOlder(filePath, now, maxAgeMs) {
     try {
         const stat = fs.statSync(filePath);
@@ -27,8 +25,7 @@ function listDir(dir) {
 /**
  * Opportunistic cleanup: cache files accumulate one hashed file per
  * session/cwd forever. At most once per hour, delete files untouched for
- * more than a week, plus `<state>.<pid>.tmp` files a killed process left in
- * the plugin dir. Cheap and entirely best-effort.
+ * more than a week. Cheap and entirely best-effort.
  */
 export function sweepStaleCaches() {
     try {
@@ -48,11 +45,6 @@ export function sweepStaleCaches() {
             const subDir = path.join(dir, sub);
             for (const name of listDir(subDir)) {
                 unlinkIfOlder(path.join(subDir, name), now, MAX_AGE_MS);
-            }
-        }
-        for (const name of listDir(dir)) {
-            if (ORPHAN_TMP_PATTERN.test(name)) {
-                unlinkIfOlder(path.join(dir, name), now, TMP_MAX_AGE_MS);
             }
         }
     }

@@ -1,24 +1,18 @@
 import type { RenderContext } from '../../types.js';
 import { label, burnHeatColor, critical, warning, green, red, RESET } from '../colors.js';
 import { estimateCostFromTokens, isRateKnown, getReportedCost } from '../../pricing.js';
-import { formatMinutes, modelLabel } from '../format.js';
+import { formatMinutes, modelLabel, sparkline } from '../format.js';
 
-const SPARK_LEVELS = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
 /** At or under this many minutes the quota forecast turns from warning to critical. */
 const LIMIT_CRITICAL_MIN = 15;
+/** Below this session length a per-hour rate is mostly noise. */
+const MIN_RATE_DURATION_MS = 10 * 60 * 1000;
+const MS_PER_HOUR = 60 * 60 * 1000;
 
-/** Bars scale from zero, so a steady burn reads as height, not as a flat floor. */
-function seriesToSparkline(series: number[]): string {
-  const max = Math.max(...series);
-  const normalize = (v: number): number =>
-    max <= 0 ? 0 : Math.round((Math.max(0, v) / max) * (SPARK_LEVELS.length - 1));
-  const cols = 4;
-  const sampled: number[] = [];
-  for (let i = 0; i < cols; i++) {
-    const idx = Math.round((i / (cols - 1)) * (series.length - 1));
-    sampled.push(normalize(series[Math.min(idx, series.length - 1)]));
-  }
-  return sampled.map(l => SPARK_LEVELS[l]).join('');
+/** "$31/h" from the reported cost and session wall time, once the session is long enough. */
+function formatSpendRate(cost: number, durationMs: number | null | undefined): string {
+  if (typeof durationMs !== 'number' || durationMs < MIN_RATE_DURATION_MS) return '';
+  return `$${Math.round(cost / (durationMs / MS_PER_HOUR))}/h`;
 }
 
 function formatTokenCount(total: number): string {
@@ -79,13 +73,14 @@ export function renderSessionStatsLine(ctx: RenderContext): string | null {
         : tokStr;
       // Claude Code's own session cost wins over the token-based estimate.
       const reported = getReportedCost(ctx.stdin);
+      const rate = reported !== null ? formatSpendRate(reported, ctx.stdin?.cost?.total_duration_ms) : '';
       const costStr = reported !== null
-        ? ` $${reported.toFixed(2)}`
+        ? ` $${reported.toFixed(2)}${rate ? label(` · ${rate}`, colors) : ''}`
         : costKnown ? ` ≈ ${rateUncertain ? '~$' : '$'}${totalCost.toFixed(2)}` : '';
-      const sparkline = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0
-        ? ` ${seriesToSparkline(ctx.burnTrend)}`
+      const sparkPart = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0
+        ? ` ${sparkline(ctx.burnTrend)}`
         : '';
-      parts.push(`${tokDisplay} tok${costStr}${sparkline}`);
+      parts.push(`${tokDisplay} tok${costStr}${sparkPart}`);
     }
   }
 

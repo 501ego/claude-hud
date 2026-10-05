@@ -530,7 +530,7 @@ test('label color overrides apply across shared secondary text surfaces', () => 
   assert.ok(renderMemoryLine({ ...ctx, config: { ...ctx.config, lineLayout: 'expanded', display: { ...ctx.config.display, showMemoryUsage: true } } })?.includes(`${expected}Approx RAM\x1b[0m`));
   assert.ok(renderToolsLine(ctx)?.includes(`${expected}: src/index.ts\x1b[0m`));
   assert.ok(renderAgentsLine(ctx)?.includes(`${expected}[haiku]\x1b[0m`));
-  assert.ok(renderTodosLine(ctx)?.includes(`${expected}(1/2)\x1b[0m`));
+  assert.ok(renderTodosLine(ctx)?.includes(`${expected}1/2\x1b[0m`));
 });
 
 test('renderEnvironmentLine shows output style when enabled', () => {

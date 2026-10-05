@@ -82,22 +82,12 @@ export interface PetConfig {
   debug: boolean;
 }
 
-export interface NotificationsConfig {
-  enabled: boolean;
-  onUsageReset: boolean;
-  methods: Array<'notify-send' | 'warp' | 'bell'>;
-  minutesBefore: number;
-  resumeCommand: string;
-  soundFile: string | null;
-}
-
 export interface HudConfig {
   lineLayout: LineLayoutType;
   showSeparators: boolean;
   pathLevels: 1 | 2 | 3;
   terminalWidth?: number;
   elementOrder: HudElement[];
-  notifications: NotificationsConfig;
   pet: PetConfig;
   gitStatus: {
     enabled: boolean;
@@ -161,14 +151,6 @@ export const DEFAULT_CONFIG: HudConfig = {
     rightMargin: 8,
     roamWidth: 26,
     debug: false,
-  },
-  notifications: {
-    enabled: false,
-    onUsageReset: true,
-    methods: ['notify-send', 'bell'],
-    minutesBefore: 0,
-    resumeCommand: '',
-    soundFile: null,
   },
   gitStatus: {
     enabled: true,
@@ -517,17 +499,7 @@ export function mergeConfig(userConfig: Partial<HudConfig>): HudConfig {
     debug: typeof p.debug === 'boolean' ? p.debug : DEFAULT_CONFIG.pet.debug,
   };
 
-  const n = (migrated as any).notifications ?? {};
-  const notifications: NotificationsConfig = {
-    enabled: typeof n.enabled === 'boolean' ? n.enabled : DEFAULT_CONFIG.notifications.enabled,
-    onUsageReset: typeof n.onUsageReset === 'boolean' ? n.onUsageReset : DEFAULT_CONFIG.notifications.onUsageReset,
-    methods: Array.isArray(n.methods) ? n.methods : DEFAULT_CONFIG.notifications.methods,
-    minutesBefore: typeof n.minutesBefore === 'number' ? n.minutesBefore : DEFAULT_CONFIG.notifications.minutesBefore,
-    resumeCommand: typeof n.resumeCommand === 'string' ? n.resumeCommand : DEFAULT_CONFIG.notifications.resumeCommand,
-    soundFile: typeof n.soundFile === 'string' && n.soundFile.trim() !== '' ? n.soundFile : DEFAULT_CONFIG.notifications.soundFile,
-  };
-
-  return { lineLayout, showSeparators, pathLevels, elementOrder, gitStatus, display, colors, terminalWidth, notifications, pet };
+  return { lineLayout, showSeparators, pathLevels, elementOrder, gitStatus, display, colors, terminalWidth, pet };
 }
 
 export async function loadConfig(): Promise<HudConfig> {

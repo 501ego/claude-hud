@@ -243,26 +243,18 @@ test('countConfigs counts hook handlers, not event keys', async () => {
 
 // --- cache sweep ---
 
-test('sweepStaleCaches removes stale config-cache files and orphaned tmp files', async () => {
+test('sweepStaleCaches removes stale config-cache files and keeps fresh ones', async () => {
   await withConfigDir(async (dir) => {
-    const hudDir = path.join(dir, 'plugins', 'claude-hud');
-    await mkdir(path.join(hudDir, 'config-cache'), { recursive: true });
-    const stale = path.join(hudDir, 'config-cache', 'old.json');
-    const orphan = path.join(hudDir, 'usage-state.json.1234.tmp');
-    const fresh = path.join(hudDir, 'usage-state.json.5678.tmp');
-    await writeFile(stale, '{}');
-    await writeFile(orphan, '{}');
-    await writeFile(fresh, '{}');
+    const cacheDir = path.join(dir, 'plugins', 'claude-hud', 'config-cache');
+    await mkdir(cacheDir, { recursive: true });
+    await writeFile(path.join(cacheDir, 'old.json'), '{}');
+    await writeFile(path.join(cacheDir, 'fresh.json'), '{}');
     const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
-    await utimes(stale, old, old);
-    await utimes(orphan, old, old);
+    await utimes(path.join(cacheDir, 'old.json'), old, old);
 
     sweepStaleCaches();
 
-    assert.deepEqual(await readdir(path.join(hudDir, 'config-cache')), []);
-    const rootFiles = await readdir(hudDir);
-    assert.ok(!rootFiles.includes('usage-state.json.1234.tmp'));
-    assert.ok(rootFiles.includes('usage-state.json.5678.tmp'));
+    assert.deepEqual(await readdir(cacheDir), ['fresh.json']);
   });
 });
 
@@ -461,4 +453,48 @@ test('the esbuild bundles expose the launcher entry points', async () => {
   const sub = await import('../dist/bundle/subagent-line.js');
   assert.equal(typeof hud.main, 'function');
   assert.equal(typeof sub.mainSubagents, 'function');
+});
+
+// --- batch 4 ---
+
+test('renderSessionStatsLine adds the spend rate once the session is ten minutes old', () => {
+  const usage = { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 10, cacheCreationTokens: 0, cacheReadTokens: 0 } };
+  const transcript = { tools: [], agents: [], todos: [], modelUsage: usage };
+  const long = strip(renderSessionStatsLine(renderCtx({ cost: { total_cost_usd: 44, total_duration_ms: 90 * 60 * 1000 } }, { showCost: true }, { transcript })));
+  const short = strip(renderSessionStatsLine(renderCtx({ cost: { total_cost_usd: 1, total_duration_ms: 5 * 60 * 1000 } }, { showCost: true }, { transcript })));
+  assert.ok(long.includes('$44.00 \u00b7 $29/h'), long);
+  assert.ok(!short.includes('/h'), short);
+});
+
+test('renderProjectLine colors the PR badge by review state', () => {
+  const at = (review_state) => renderProjectLine(renderCtx({ cwd: '/w/app', pr: { number: 9, review_state } }, { showPr: true }));
+  assert.ok(at('approved').includes('\x1b[32m#9 \u2713'), at('approved'));
+  assert.ok(at('changes_requested').includes('\x1b[31m#9 \u2717'), at('changes_requested'));
+  assert.ok(at('draft').includes('\x1b[2m#9 \u270e'), at('draft'));
+});
+
+test('renderProjectLine names the linked worktree next to the branch', () => {
+  const ctx = renderCtx({ cwd: '/w/app', workspace: { git_worktree: 'feature-xyz' } }, {}, {
+    gitStatus: { branch: 'feature', isDirty: false, ahead: 0, behind: 0 },
+  });
+  assert.ok(strip(renderProjectLine(ctx)).includes('feature wt:feature-xyz'));
+});
+
+test('renderSubagentRow shows the token growth trend of a running agent', async () => {
+  const { renderSubagentLines } = await import('../dist/subagent-line.js');
+  const task = { id: 'a', description: 'Audit', status: 'running', tokenCount: 4000, tokenSamples: [0, 1000, 3000, 3000, 4000] };
+  const text = strip(JSON.parse(renderSubagentLines({ columns: 120, tasks: [task] }, mergeConfig({}), Date.now())[0]).content);
+  assert.match(text, /[\u2581-\u2587]{4}/);
+  const done = strip(JSON.parse(renderSubagentLines({ columns: 120, tasks: [{ ...task, status: 'completed' }] }, mergeConfig({}), Date.now())[0]).content);
+  assert.doesNotMatch(done, /[\u2581-\u2587]/);
+});
+
+test('renderTodosLine draws a progress bar for the todo list', async () => {
+  const { renderTodosLine } = await import('../dist/render/todos-line.js');
+  const todos = [
+    { content: 'a', status: 'completed' }, { content: 'b', status: 'completed' }, { content: 'c', status: 'in_progress' },
+    { content: 'd', status: 'pending' }, { content: 'e', status: 'pending' },
+  ];
+  const line = strip(renderTodosLine({ transcript: { todos }, config: {} }));
+  assert.ok(line.includes('c \u2588\u2588\u2591\u2591\u2591 2/5'), line);
 });

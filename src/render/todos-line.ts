@@ -1,5 +1,7 @@
 import type { RenderContext } from "../types.js";
-import { yellow, green, label } from "./colors.js";
+import { yellow, green, label, quotaBar } from "./colors.js";
+
+const TODO_BAR_WIDTH = 5;
 
 export function renderTodosLine(ctx: RenderContext): string | null {
   const { todos } = ctx.transcript;
@@ -21,7 +23,8 @@ export function renderTodosLine(ctx: RenderContext): string | null {
   }
 
   const content = truncateContent(inProgress.content);
-  const progress = label(`(${completed}/${total})`, colors);
+  const bar = quotaBar(total > 0 ? (completed / total) * 100 : 0, TODO_BAR_WIDTH, colors);
+  const progress = `${bar} ${label(`${completed}/${total}`, colors)}`;
 
   return `${yellow("▸")} ${content} ${progress}`;
 }

@@ -1,7 +1,7 @@
 
 # Claude HUD
 
-A Claude Code plugin that shows what's happening — context usage, active tools, running agents, todo progress, cost, and usage-reset notifications. Always visible below your input.
+A Claude Code plugin that shows what's happening — context usage, active tools, running agents, todo progress, and cost. Always visible below your input.
 
 [![License](https://img.shields.io/github/license/501ego/claude-hud?v=2)](LICENSE)
 
@@ -132,9 +132,6 @@ Or edit `~/.claude/plugins/claude-hud/config.json` directly.
 | `display.showConfigCounts` | boolean | false | CLAUDE.md, rules, MCPs, hooks counts |
 | `display.showDuration` | boolean | false | Session duration |
 | `display.modelFormat` | `full` \| `compact` \| `short` | `full` | Model name format |
-| `notifications.enabled` | boolean | false | Usage-reset desktop notifications |
-| `notifications.methods` | string[] | `["notify-send","bell"]` | `notify-send`, `warp`, `bell` |
-| `notifications.minutesBefore` | number | 0 | Alert N minutes before reset |
 | `colors.*` | color value | see defaults | Named, 256-index, or `#rrggbb` |
 
 **Default element order:** `["project","context","usage","tools","agents","todos","environment"]`
@@ -151,12 +148,6 @@ Or edit `~/.claude/plugins/claude-hud/config.json` directly.
   "terminalWidth": 200,
   "pathLevels": 2,
   "elementOrder": ["project", "context", "usage", "tools", "agents", "todos", "environment"],
-  "notifications": {
-    "enabled": true,
-    "onUsageReset": true,
-    "methods": ["notify-send", "bell"],
-    "minutesBefore": 0
-  },
   "colors": {
     "model": "#f4a7b9",
     "project": "#f9c4d4",
@@ -172,34 +163,6 @@ Or edit `~/.claude/plugins/claude-hud/config.json` directly.
   }
 }
 ```
-
-### Usage-Reset Notifications
-
-Get a desktop notification + sound when your 5-hour or 7-day tokens refresh.
-
-The `/claude-hud:setup` command will guide you through this. To set it up manually:
-
-```bash
-# 1. Copy the script (after plugin is installed)
-mkdir -p ~/.claude/scripts
-cp ~/.claude/plugins/cache/claude-hud/claude-hud/*/scripts/claude-notify.py ~/.claude/scripts/claude-notify.py
-
-# 2. Add cron job
-(crontab -l 2>/dev/null; echo "* * * * * python3 $HOME/.claude/scripts/claude-notify.py") | crontab -
-```
-
-Then enable in `~/.claude/plugins/claude-hud/config.json`:
-```json
-{
-  "notifications": {
-    "enabled": true,
-    "methods": ["notify-send", "bell"],
-    "minutesBefore": 0
-  }
-}
-```
-
-Works on Linux (notify-send + paplay), macOS (osascript + afplay), and Windows (PowerShell).
 
 ---
 
