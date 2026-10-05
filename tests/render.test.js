@@ -508,7 +508,7 @@ test('label color overrides apply across shared secondary text surfaces', () => 
     { id: 'tool-1', name: 'Read', target: 'src/index.ts', status: 'running', startTime: new Date(0) },
   ];
   ctx.transcript.agents = [
-    { id: 'agent-1', type: 'planner', model: 'haiku', description: 'Inspecting', status: 'running', startTime: new Date(0) },
+    { id: 'agent-1', type: 'planner', model: 'haiku', description: 'Inspecting', status: 'running', startTime: new Date(Date.now() - 5000) },
   ];
   ctx.transcript.todos = [
     { content: 'Ship it', status: 'in_progress' },
@@ -526,7 +526,7 @@ test('label color overrides apply across shared secondary text surfaces', () => 
   assert.ok(renderIdentityLine(ctx).includes(`${expected}Context\x1b[0m`));
   // Cost/tokens moved to the session element; its "Session" label uses the label color surface.
   assert.ok(renderSessionStatsLine(ctx)?.includes(`${expected}Session\x1b[0m`));
-  assert.ok(renderEnvironmentLine(ctx)?.includes(`${expected}2 CLAUDE.md | 1 rules\x1b[0m`));
+  assert.ok(renderEnvironmentLine(ctx)?.includes(`${expected}2 CLAUDE.md │ 1 rules\x1b[0m`));
   assert.ok(renderMemoryLine({ ...ctx, config: { ...ctx.config, lineLayout: 'expanded', display: { ...ctx.config.display, showMemoryUsage: true } } })?.includes(`${expected}Approx RAM\x1b[0m`));
   assert.ok(renderToolsLine(ctx)?.includes(`${expected}: src/index.ts\x1b[0m`));
   assert.ok(renderAgentsLine(ctx)?.includes(`${expected}[haiku]\x1b[0m`));
@@ -834,7 +834,7 @@ test('renderAgentsLine formats elapsed time in hours for long-running agents', (
   ];
 
   const line = renderAgentsLine(ctx);
-  assert.ok(line?.includes('2h 5m'));
+  assert.ok(line?.includes('2h5m'));
 });
 
 test('renderAgentsLine clamps negative elapsed time to under one second', () => {
@@ -1131,7 +1131,7 @@ test('renderUsageLine shows 7d reset countdown in bar mode when above threshold'
   assert.ok(line.includes('[wk]'), `should include weekly label in bar mode: ${line}`);
   assert.ok(line.includes('85%'), `should include 7d percentage: ${line}`);
   assert.ok(line.includes('↺ 1d4h'), `should include 7d reset countdown glyph in bar mode: ${line}`);
-  assert.ok(line.includes('|'), `should render both usage windows above the threshold: ${line}`);
+  assert.ok(line.includes('│'), `should render both usage windows above the threshold: ${line}`);
 });
 
 test('renderUsageLine shows weekly-only usage without a ghost 5h section', () => {
@@ -1543,7 +1543,7 @@ test('render expanded layout honors custom elementOrder including activity place
     { id: 'tool-1', name: 'Read', status: 'completed', startTime: new Date(0), endTime: new Date(0), duration: 0 },
   ];
   ctx.transcript.agents = [
-    { id: 'agent-1', type: 'planner', status: 'running', startTime: new Date(0) },
+    { id: 'agent-1', type: 'planner', status: 'running', startTime: new Date(Date.now() - 5000) },
   ];
   ctx.transcript.todos = [
     { content: 'todo-marker', status: 'in_progress' },
@@ -1554,21 +1554,24 @@ test('render expanded layout honors custom elementOrder including activity place
   const lines = withTerminal(120, () => captureRenderLines(ctx));
   const toolIndex = lines.findIndex(line => line.includes('Read'));
   const projectIndex = lines.findIndex(line => line.includes('my-project'));
-  const combinedIndex = lines.findIndex(line => line.includes('[5h]') && line.includes('Context'));
+  const combinedIndex = lines.findIndex(line => line.includes('Context'));
+  const usageIndex = lines.findIndex(line => line.includes('[5h]'));
   const memoryIndex = lines.findIndex(line => line.includes('Approx RAM'));
   const environmentIndex = lines.findIndex(line => line.includes('CLAUDE.md'));
   const agentIndex = lines.findIndex(line => line.includes('planner'));
   const todoIndex = lines.findIndex(line => line.includes('todo-marker'));
 
   assert.deepEqual(
-    [toolIndex, projectIndex, combinedIndex, memoryIndex, environmentIndex, agentIndex, todoIndex].every(index => index >= 0),
+    [toolIndex, projectIndex, usageIndex, combinedIndex, memoryIndex, environmentIndex, agentIndex, todoIndex].every(index => index >= 0),
     true,
     'expected all configured elements to render'
   );
   assert.ok(toolIndex < projectIndex, 'tool line should move ahead of project');
-  // Project is combinable now, so it greedily packs onto the same line as usage/context.
-  assert.equal(projectIndex, combinedIndex, 'project should share the combined usage/context line');
-  assert.ok(combinedIndex < memoryIndex, 'memory line should follow combined usage/context');
+  // Usage keeps its own line; project and context still pack together.
+  assert.ok(projectIndex < usageIndex, 'usage should follow project');
+  assert.ok(usageIndex < combinedIndex, 'context should follow usage');
+  assert.notEqual(usageIndex, combinedIndex, 'usage should not share the context line');
+  assert.ok(combinedIndex < memoryIndex, 'memory line should follow context');
   assert.ok(memoryIndex < environmentIndex, 'environment line should follow memory');
   assert.ok(environmentIndex < agentIndex, 'agent line should follow environment');
   assert.ok(agentIndex < todoIndex, 'todo line should follow agent line');
@@ -1596,7 +1599,7 @@ test('render expanded layout omits elements not present in elementOrder', () => 
     { id: 'tool-1', name: 'Read', status: 'completed', startTime: new Date(0), endTime: new Date(0), duration: 0 },
   ];
   ctx.transcript.agents = [
-    { id: 'agent-1', type: 'planner', status: 'running', startTime: new Date(0) },
+    { id: 'agent-1', type: 'planner', status: 'running', startTime: new Date(Date.now() - 5000) },
   ];
   ctx.transcript.todos = [
     { content: 'todo-marker', status: 'in_progress' },
@@ -1616,7 +1619,7 @@ test('render expanded layout omits elements not present in elementOrder', () => 
   assert.ok(!output.includes('todo-marker'), 'todos should be omitted when excluded');
 });
 
-test('render expanded layout combines usage and context when adjacent in elementOrder', () => {
+test('render expanded layout keeps usage on its own line even when adjacent to context', () => {
   const ctx = baseContext();
   ctx.config.lineLayout = 'expanded';
   ctx.usageData = {
@@ -1630,10 +1633,9 @@ test('render expanded layout combines usage and context when adjacent in element
 
   const lines = withTerminal(120, () => captureRenderLines(ctx));
 
-  assert.equal(lines.length, 1, 'adjacent usage and context should share one expanded line');
-  assert.ok(lines[0].includes('[5h]'), 'combined line should include usage window');
-  assert.ok(lines[0].includes('Context'), 'combined line should include context');
-  assert.ok(lines[0].includes('│'), 'combined line should preserve the shared separator');
+  assert.equal(lines.length, 2, 'usage and context should render on separate lines');
+  assert.ok(lines[0].includes('[5h]'), 'first line should be the usage windows');
+  assert.ok(lines[1].includes('Context'), 'second line should be the context bar');
 });
 
 test('render expanded layout keeps usage and context separate when not adjacent', () => {

@@ -10,7 +10,7 @@ export function renderUsageLine(ctx: RenderContext): string | null {
   const spend = ctx.config?.display?.showUsage === false || !ctx.usageData?.spend
     ? null
     : formatSpendPart(ctx, ctx.usageData.spend);
-  if (windows && spend) return `${windows} | ${spend}`;
+  if (windows && spend) return `${windows} │ ${spend}`;
   return windows ?? spend;
 }
 
@@ -92,7 +92,7 @@ function renderQuotaWindows(ctx: RenderContext): string | null {
       barWidth,
       forceLabel: true,
     });
-    return `${fiveHourPart} | ${sevenDayPart}`;
+    return `${fiveHourPart} │ ${sevenDayPart}`;
   }
 
   return fiveHourPart;

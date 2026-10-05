@@ -239,7 +239,7 @@ function makeSeparator(length) {
     return dim('─'.repeat(Math.max(length, 1)));
 }
 const ACTIVITY_ELEMENTS = new Set(['tools', 'agents', 'todos']);
-const COMBINABLE_ELEMENTS = new Set(['project', 'context', 'usage']);
+const COMBINABLE_ELEMENTS = new Set(['project', 'context']);
 function collectActivityLines(ctx) {
     const activityLines = [];
     const display = ctx.config?.display;

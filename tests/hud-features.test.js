@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCacheGlyph } from '../dist/render/session-line.js';
 import { renderSessionStatsLine } from '../dist/render/lines/session.js';
-import { coloredBar, coloredBarWithMarker, burnHeatColor, effortCurve, quotaBrailleBar } from '../dist/render/colors.js';
+import { coloredBar, coloredBarWithMarker, burnHeatColor, quotaBrailleBar } from '../dist/render/colors.js';
 
 const strip = s => (s ?? '').replace(/\x1b\[[0-9;]*m/g, '');
 
@@ -59,15 +59,6 @@ test('coloredBarWithMarker renders the autocompact marker glyph', () => {
   assert.ok(strip(coloredBarWithMarker(50, 10, 83.5)).includes('┊'));
 });
 
-// --- effort curve (driven by settings effortLevel) ---
-
-test('effortCurve maps level to a braille shape, empty for unknown', () => {
-  assert.equal(effortCurve('high'), '⣀⣤⣶⣿');
-  assert.equal(effortCurve('medium'), '⣀⣶⣿⣶⣀');
-  assert.equal(effortCurve('low'), '⣿⣶⣤⣀');
-  assert.equal(effortCurve(null), '');
-  assert.equal(effortCurve('weird'), '');
-});
 
 // --- quota braille bar (usage) ---
 

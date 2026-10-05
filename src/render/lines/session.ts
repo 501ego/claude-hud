@@ -1,23 +1,25 @@
 import type { RenderContext } from '../../types.js';
-import { label, burnHeatColor, critical, green, red, RESET } from '../colors.js';
+import { label, burnHeatColor, critical, warning, green, red, RESET } from '../colors.js';
 import { estimateCostFromTokens, isRateKnown, getReportedCost } from '../../pricing.js';
 import { formatMinutes, modelLabel } from '../format.js';
 
-const BRAILLE_LEVELS = ['⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'];
+const SPARK_LEVELS = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
+/** At or under this many minutes the quota forecast turns from warning to critical. */
+const LIMIT_CRITICAL_MIN = 15;
 
 function seriesToSparkline(series: number[]): string {
   const min = Math.min(...series);
   const max = Math.max(...series);
   const range = max - min;
   const normalize = (v: number): number =>
-    range === 0 ? BRAILLE_LEVELS.length - 1 : Math.round(((v - min) / range) * (BRAILLE_LEVELS.length - 1));
+    range === 0 ? SPARK_LEVELS.length - 1 : Math.round(((v - min) / range) * (SPARK_LEVELS.length - 1));
   const cols = 4;
   const sampled: number[] = [];
   for (let i = 0; i < cols; i++) {
     const idx = Math.round((i / (cols - 1)) * (series.length - 1));
     sampled.push(normalize(series[Math.min(idx, series.length - 1)]));
   }
-  return sampled.map(l => BRAILLE_LEVELS[l]).join('');
+  return sampled.map(l => SPARK_LEVELS[l]).join('');
 }
 
 function formatTokenCount(total: number): string {
@@ -45,14 +47,17 @@ export function renderSessionStatsLine(ctx: RenderContext): string | null {
     && ctx.fiveHourExhaustMin != null
     && ctx.fiveHourExhaustMin >= 0
   ) {
-    parts.push(critical(`limit in ~${formatMinutes(ctx.fiveHourExhaustMin)}`, colors));
+    const limitText = `limit in ~${formatMinutes(ctx.fiveHourExhaustMin)}`;
+    parts.push(ctx.fiveHourExhaustMin <= LIMIT_CRITICAL_MIN ? critical(limitText, colors) : warning(limitText, colors));
   }
 
   if (display?.showCost === true && ctx.transcript.modelUsage) {
     const usage = ctx.transcript.modelUsage;
     const ids = Object.keys(usage).filter(id => /claude/i.test(id));
-    if (ids.length > 0) {
-      parts.push(`${label('via', colors)} ${[...new Set(ids.map(modelLabel))].join(', ')}`);
+    // One model is already in the badge; "via" only earns its place with several.
+    const models = [...new Set(ids.map(modelLabel))];
+    if (models.length > 1) {
+      parts.push(`${label('via', colors)} ${models.join(', ')}`);
     }
     let totalTokens = 0;
     let totalCost = 0;

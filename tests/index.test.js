@@ -40,7 +40,7 @@ test("formatSessionDuration formats hour durations", () => {
   const start = new Date(0);
   assert.equal(
     formatSessionDuration(start, () => 2 * 60 * 60 * 1000 + 5 * 60 * 1000),
-    "2h 5m",
+    "2h5m",
   );
 });
 

@@ -2,10 +2,13 @@ import { yellow, green, magenta, label } from './colors.js';
 import { modelLabel } from './format.js';
 const MAX_RECENT_COMPLETED = 2;
 const MAX_AGENTS_SHOWN = 3;
+/** A background agent whose notification never arrived (session killed) is not shown forever. */
+const STALE_RUNNING_AGENT_MS = 6 * 60 * 60 * 1000;
 export function renderAgentsLine(ctx) {
     const { agents } = ctx.transcript;
     const colors = ctx.config?.colors;
-    const runningAgents = agents.filter((a) => a.status === 'running');
+    const now = Date.now();
+    const runningAgents = agents.filter((a) => a.status === 'running' && now - a.startTime.getTime() < STALE_RUNNING_AGENT_MS);
     const recentCompleted = agents
         .filter((a) => a.status === 'completed')
         .slice(-MAX_RECENT_COMPLETED);
@@ -66,9 +69,9 @@ function formatElapsed(agent) {
     const mins = Math.floor(totalSecs / 60);
     const secs = totalSecs % 60;
     if (mins < 60)
-        return `${mins}m ${secs}s`;
+        return `${mins}m${secs}s`;
     const hours = Math.floor(mins / 60);
     const remainingMins = mins % 60;
-    return `${hours}h ${remainingMins}m`;
+    return `${hours}h${remainingMins}m`;
 }
 //# sourceMappingURL=agents-line.js.map

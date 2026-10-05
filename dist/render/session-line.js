@@ -54,7 +54,7 @@ export function renderSessionLine(ctx) {
     const display = ctx.config?.display;
     const markerPercent = (1 - AUTOCOMPACT_BUFFER_PERCENT) * 100;
     const bar = display?.showAutocompactMarker === true
-        ? coloredBarWithMarker(rawPercent, barWidth, markerPercent, ctx.burnRate != null ? burnHeatColor(ctx.burnRate, colors) : undefined, colors)
+        ? coloredBarWithMarker(rawPercent, barWidth, markerPercent, undefined, colors)
         : coloredBar(percent, barWidth, colors);
     const parts = [];
     const contextValueMode = display?.contextValue ?? 'percent';

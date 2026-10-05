@@ -1,6 +1,6 @@
 import type { RenderContext } from "../../types.js";
 import { getContextPercent, getBufferedPercent } from "../../stdin.js";
-import { coloredBar, coloredBarWithMarker, burnHeatColor, label, getContextColor, RESET } from "../colors.js";
+import { coloredBar, coloredBarWithMarker, label, getContextColor, RESET } from "../colors.js";
 import { getAdaptiveBarWidth } from "../../utils/terminal.js";
 import { formatTokens, formatContextValue, formatMinutes } from "../format.js";
 import { AUTOCOMPACT_BUFFER_PERCENT } from "../../constants.js";
@@ -31,7 +31,7 @@ export function renderIdentityLine(ctx: RenderContext): string {
   const barWidth = getAdaptiveBarWidth(ctx.terminalWidth);
   const markerPercent = (1 - AUTOCOMPACT_BUFFER_PERCENT) * 100;
   const contextBar = display?.showAutocompactMarker === true
-    ? coloredBarWithMarker(rawPercent, barWidth, markerPercent, ctx.burnRate != null ? burnHeatColor(ctx.burnRate, colors) : undefined, colors)
+    ? coloredBarWithMarker(rawPercent, barWidth, markerPercent, undefined, colors)
     : coloredBar(percent, barWidth, colors);
   let line =
     display?.showContextBar !== false

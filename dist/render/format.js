@@ -54,9 +54,9 @@ export function formatResetTime(resetAt) {
     if (hours >= 24) {
         const days = Math.floor(hours / 24);
         const remHours = hours % 24;
-        return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+        return remHours > 0 ? `${days}d${remHours}h` : `${days}d`;
     }
-    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+    return mins > 0 ? `${hours}h${mins}m` : `${hours}h`;
 }
 export function formatUsagePercent(percent, colors) {
     if (percent === null)
@@ -68,7 +68,7 @@ export function formatUsageWindowPart({ label: windowLabel, percent, resetAt, co
     const usageDisplay = formatUsagePercent(percent, colors);
     const reset = formatResetTime(resetAt);
     const styledLabel = label(windowLabel, colors);
-    const resetGlyph = reset ? ` ↺ ${reset.replace(/\s+/g, '')}` : '';
+    const resetGlyph = reset ? ` ↺ ${reset}` : '';
     if (usageBarEnabled) {
         const body = `${quotaBrailleBar(percent ?? 0, barWidth, colors)} ${usageDisplay}${resetGlyph}`;
         return forceLabel ? `${styledLabel} ${body}` : body;

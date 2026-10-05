@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { RenderContext } from '../../types.js';
 import { getModelName, formatModelName, getProviderLabel } from '../../stdin.js';
-import { git as gitColor, gitBranch as gitBranchColor, warning as warningColor, critical as criticalColor, label, model as modelColor, project as projectColor, red, green, yellow, dim, custom as customColor, effortCurve } from '../colors.js';
+import { git as gitColor, gitBranch as gitBranchColor, warning as warningColor, critical as criticalColor, label, model as modelColor, project as projectColor, red, green, yellow, dim, custom as customColor } from '../colors.js';
 
 function hyperlink(uri: string, text: string): string {
   const esc = '\x1b';
@@ -63,8 +63,7 @@ export function renderProjectLine(ctx: RenderContext): string | null {
     const currentDisplay = providerLabel ? `${currentModel} | ${providerLabel}` : currentModel;
     let badge = modelColor(`[${currentDisplay}]`, colors);
     if (display?.showEffort === true && ctx.effortLevel) {
-      const curve = effortCurve(ctx.effortLevel);
-      if (curve) badge += ` ${dim(curve)}`;
+      badge += ` ${dim(ctx.effortLevel)}`;
     }
     parts.push(badge);
   }

@@ -285,3 +285,51 @@ test('compact session line shows spend instead of an empty 5h bar for gateway-on
   assert.ok(line.includes('$ '), line);
   assert.ok(line.includes('10%'), line);
 });
+
+// --- UX pass ---
+
+test('parseTranscript keeps an async agent running until its task-notification', async () => {
+  await withConfigDir(async (dir) => {
+    const transcriptPath = path.join(dir, 'async.jsonl');
+    const launch = [
+      { type: 'assistant', timestamp: '2026-10-05T10:00:00Z', message: { content: [{ type: 'tool_use', id: 'toolu_bg1', name: 'Agent', input: { subagent_type: 'auditor' } }] } },
+      { type: 'user', timestamp: '2026-10-05T10:00:01Z', toolUseResult: { isAsync: true, resolvedModel: 'claude-fable-5-1' }, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_bg1' }] } },
+    ];
+    await writeFile(transcriptPath, launch.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const running = await parseTranscript(transcriptPath);
+    assert.equal(running.agents[0]?.status, 'running');
+
+    const notice = { type: 'queue-operation', timestamp: '2026-10-05T10:12:00Z', content: '<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_bg1</tool-use-id>\n<status>completed</status>\n</task-notification>' };
+    await writeFile(transcriptPath, [...launch, notice].map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const done = await parseTranscript(transcriptPath);
+    assert.equal(done.agents[0]?.status, 'completed');
+    assert.equal(done.agents[0]?.endTime?.toISOString(), '2026-10-05T10:12:00.000Z');
+  });
+});
+
+test('renderAgentsLine hides agents stuck running for hours', async () => {
+  const { renderAgentsLine } = await import('../dist/render/agents-line.js');
+  const agent = { id: 'old', type: 'stale', status: 'running', startTime: new Date(Date.now() - 7 * 60 * 60 * 1000) };
+  assert.equal(renderAgentsLine({ transcript: { agents: [agent] }, config: {} }), null);
+});
+
+test('renderSessionStatsLine grades the quota forecast and hides a lone "via" model', () => {
+  const usage = { 'claude-opus-5-5': { inputTokens: 1, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0 } };
+  const transcript = { tools: [], agents: [], todos: [], modelUsage: usage };
+  const far = renderSessionStatsLine(renderCtx({}, {}, { transcript, fiveHourExhaustMin: 45 }));
+  const near = renderSessionStatsLine(renderCtx({}, {}, { transcript, fiveHourExhaustMin: 10 }));
+  assert.ok(far.includes('\x1b[38;2;245;200;122mlimit in ~45m'), far); // warning color
+  assert.ok(near.includes('\x1b[38;2;240;112;144mlimit in ~10m'), near); // critical color
+  assert.ok(!strip(far).includes('via'), strip(far));
+});
+
+test('renderSessionStatsLine draws the burn sparkline with block glyphs', () => {
+  const usage = { 'claude-opus-5-5': { inputTokens: 100, outputTokens: 100, cacheCreationTokens: 0, cacheReadTokens: 0 } };
+  const ctx = renderCtx({}, { showSparkline: true }, { transcript: { tools: [], agents: [], todos: [], modelUsage: usage }, burnTrend: [1, 5, 2, 9] });
+  assert.match(strip(renderSessionStatsLine(ctx)), /[\u2581-\u2587]{4}/);
+});
+
+test('renderProjectLine shows effort as a word next to the model', () => {
+  const ctx = renderCtx({ cwd: '/w/app', model: { display_name: 'Opus 5.5' } }, { showEffort: true }, { effortLevel: 'xhigh' });
+  assert.ok(strip(renderProjectLine(ctx)).includes('[Opus 5.5] xhigh'));
+});

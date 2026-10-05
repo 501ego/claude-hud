@@ -247,7 +247,7 @@ export function formatSessionDuration(sessionStart, now = () => Date.now()) {
         return `${mins}m`;
     const hours = Math.floor(mins / 60);
     const remainingMins = mins % 60;
-    return `${hours}h ${remainingMins}m`;
+    return `${hours}h${remainingMins}m`;
 }
 const USAGE_WINDOW_RETENTION_MS = 24 * 60 * 60 * 1000;
 function writeUsageState(usageData, config) {

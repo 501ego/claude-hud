@@ -29,13 +29,18 @@ interface TranscriptLine {
   customTitle?: string;
   message?: {
     model?: string;
-    content?: ContentBlock[];
+    content?: ContentBlock[] | string;
     usage?: TokenUsage;
   };
   toolUseResult?: {
     /** Model the subagent actually ran on (Agent tool results). */
     resolvedModel?: string;
+    /** Background agent: this result only means "launched". */
+    isAsync?: boolean;
   };
+  /** queue-operation records carry the queued prompt here. */
+  content?: unknown;
+  attachment?: { prompt?: unknown };
 }
 
 interface ContentBlock {
@@ -107,7 +112,11 @@ interface TranscriptCacheFile {
 
 // v3: orphaned running tools are closed by text-only assistant messages.
 // v4: agent model comes from toolUseResult.resolvedModel; alias map removed.
-const CACHE_VERSION = 4;
+// v5: async agents complete on their <task-notification>, not on launch.
+const CACHE_VERSION = 5;
+const TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
+const NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
+const NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
 const MAX_CACHED_TOOLS = 100;
 const MAX_CACHED_AGENTS = 50;
 
@@ -426,7 +435,36 @@ function processLine(line: string, state: ParseState): void {
     }
   }
 
+  if (line.includes('<task-notification>')) {
+    applyTaskNotifications(entry, state);
+  }
+
   processEntry(entry, state);
+}
+
+/** Text fields where Claude Code records a delivered task notification. */
+function notificationTexts(entry: TranscriptLine): string[] {
+  const texts: string[] = [];
+  if (entry.type === 'queue-operation' && typeof entry.content === 'string') texts.push(entry.content);
+  if (entry.type === 'user' && typeof entry.message?.content === 'string') texts.push(entry.message.content);
+  if (entry.type === 'attachment' && typeof entry.attachment?.prompt === 'string') texts.push(entry.attachment.prompt);
+  return texts;
+}
+
+/** A background agent is done once a non-running notification names its tool_use id. */
+function applyTaskNotifications(entry: TranscriptLine, state: ParseState): void {
+  const timestamp = entry.timestamp ? new Date(entry.timestamp) : new Date();
+  for (const text of notificationTexts(entry)) {
+    for (const match of text.matchAll(TASK_NOTIFICATION)) {
+      const toolUseId = NOTIFICATION_TOOL_USE_ID.exec(match[1])?.[1];
+      const status = NOTIFICATION_STATUS.exec(match[1])?.[1];
+      const agent = toolUseId ? state.agentMap.get(toolUseId) : undefined;
+      if (agent && agent.status === 'running' && status && status !== 'running') {
+        agent.status = 'completed';
+        agent.endTime = timestamp;
+      }
+    }
+  }
 }
 
 export async function parseTranscript(transcriptPath: string): Promise<TranscriptData> {
@@ -621,8 +659,10 @@ function processEntry(entry: TranscriptLine, state: ParseState): void {
 
       const agent = agentMap.get(block.tool_use_id);
       if (agent) {
-        agent.status = 'completed';
-        agent.endTime = timestamp;
+        if (entry.toolUseResult?.isAsync !== true) {
+          agent.status = 'completed';
+          agent.endTime = timestamp;
+        }
         const resolvedModel = entry.toolUseResult?.resolvedModel;
         if (typeof resolvedModel === 'string' && resolvedModel) {
           agent.model = resolvedModel;

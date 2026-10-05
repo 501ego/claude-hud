@@ -144,7 +144,7 @@ test('render wraps long lines to terminal width and keeps all activity lines vis
     { id: 'tool-1', name: 'Read', status: 'completed', startTime: new Date(0), endTime: new Date(0), duration: 0 },
   ];
   ctx.transcript.agents = [
-    { id: 'agent-1', type: 'plan-a', status: 'running', startTime: new Date(0) },
+    { id: 'agent-1', type: 'plan-a', status: 'running', startTime: new Date(Date.now() - 5000) },
     { id: 'agent-2', type: 'plan-b', status: 'completed', startTime: new Date(0), endTime: new Date(3000) },
     { id: 'agent-3', type: 'plan-c', status: 'completed', startTime: new Date(0), endTime: new Date(3500) },
   ];

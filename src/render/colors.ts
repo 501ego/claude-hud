@@ -153,23 +153,6 @@ export function quotaBrailleBar(percent: number, width: number = 8, colors?: Par
   return `${color}${bar}${DIM}${'⠄'.repeat(empty)}${RESET}`;
 }
 
-export function effortCurve(level: string | null | undefined): string {
-  switch ((level ?? '').toLowerCase()) {
-    case 'xhigh':
-      return '⣀⣶⣿⣿';
-    case 'high':
-    case 'max':
-      return '⣀⣤⣶⣿';
-    case 'medium':
-    case 'med':
-      return '⣀⣶⣿⣶⣀';
-    case 'low':
-      return '⣿⣶⣤⣀';
-    default:
-      return '';
-  }
-}
-
 export function coloredBar(percent: number, width: number = 10, colors?: Partial<HudColorOverrides>): string {
   const safeWidth = Number.isFinite(width) ? Math.max(0, Math.round(width)) : 0;
   const safePercent = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;

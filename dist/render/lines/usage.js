@@ -9,7 +9,7 @@ export function renderUsageLine(ctx) {
         ? null
         : formatSpendPart(ctx, ctx.usageData.spend);
     if (windows && spend)
-        return `${windows} | ${spend}`;
+        return `${windows} │ ${spend}`;
     return windows ?? spend;
 }
 /** Gateway spend limit: bar + percent (may pass 100) + "$used/$limit" when known. */
@@ -86,7 +86,7 @@ function renderQuotaWindows(ctx) {
             barWidth,
             forceLabel: true,
         });
-        return `${fiveHourPart} | ${sevenDayPart}`;
+        return `${fiveHourPart} │ ${sevenDayPart}`;
     }
     return fiveHourPart;
 }

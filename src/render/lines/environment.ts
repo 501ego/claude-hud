@@ -36,5 +36,5 @@ export function renderEnvironmentLine(ctx: RenderContext): string | null {
     return null;
   }
 
-  return label(parts.join(" | "), ctx.config?.colors);
+  return label(parts.join(" │ "), ctx.config?.colors);
 }

@@ -293,7 +293,7 @@ function makeSeparator(length: number): string {
 }
 
 const ACTIVITY_ELEMENTS = new Set<HudElement>(['tools', 'agents', 'todos']);
-const COMBINABLE_ELEMENTS = new Set<HudElement>(['project', 'context', 'usage']);
+const COMBINABLE_ELEMENTS = new Set<HudElement>(['project', 'context']);
 
 function collectActivityLines(ctx: RenderContext): string[] {
   const activityLines: string[] = [];

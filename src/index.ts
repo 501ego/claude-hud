@@ -291,7 +291,7 @@ export function formatSessionDuration(
 
   const hours = Math.floor(mins / 60);
   const remainingMins = mins % 60;
-  return `${hours}h ${remainingMins}m`;
+  return `${hours}h${remainingMins}m`;
 }
 
 type UsageWindowEntry = {
