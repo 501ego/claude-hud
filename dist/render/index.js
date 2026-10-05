@@ -239,7 +239,8 @@ function makeSeparator(length) {
     return dim('─'.repeat(Math.max(length, 1)));
 }
 const ACTIVITY_ELEMENTS = new Set(['tools', 'agents', 'todos']);
-const COMBINABLE_ELEMENTS = new Set(['project', 'context']);
+// Packed greedily while they fit the terminal width; wrap onto new lines when narrow.
+const COMBINABLE_ELEMENTS = new Set(['project', 'context', 'usage']);
 function collectActivityLines(ctx) {
     const activityLines = [];
     const display = ctx.config?.display;

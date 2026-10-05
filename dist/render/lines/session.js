@@ -4,11 +4,10 @@ import { formatMinutes, modelLabel } from '../format.js';
 const SPARK_LEVELS = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
 /** At or under this many minutes the quota forecast turns from warning to critical. */
 const LIMIT_CRITICAL_MIN = 15;
+/** Bars scale from zero, so a steady burn reads as height, not as a flat floor. */
 function seriesToSparkline(series) {
-    const min = Math.min(...series);
     const max = Math.max(...series);
-    const range = max - min;
-    const normalize = (v) => range === 0 ? SPARK_LEVELS.length - 1 : Math.round(((v - min) / range) * (SPARK_LEVELS.length - 1));
+    const normalize = (v) => max <= 0 ? 0 : Math.round((Math.max(0, v) / max) * (SPARK_LEVELS.length - 1));
     const cols = 4;
     const sampled = [];
     for (let i = 0; i < cols; i++) {
