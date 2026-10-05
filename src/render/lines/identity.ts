@@ -48,7 +48,7 @@ export function renderIdentityLine(ctx: RenderContext): string {
     ? coloredBarWithMarker(rawPercent, barWidth, markerPercent, undefined, colors)
     : coloredBar(percent, barWidth, colors);
   let line =
-    display?.showContextBar !== false
+    display?.showContextBar !== false && percent >= (display?.contextBarFrom ?? 0)
       ? `${label('Context', colors)} ${contextBar} ${contextValueDisplay}`
       : `${label('Context', colors)} ${contextValueDisplay}`;
 

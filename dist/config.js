@@ -34,6 +34,7 @@ export const DEFAULT_CONFIG = {
         showFileStats: false,
         pushWarningThreshold: 0,
         pushCriticalThreshold: 0,
+        compact: false,
     },
     display: {
         showModel: true,
@@ -67,6 +68,7 @@ export const DEFAULT_CONFIG = {
         showSessionName: false,
         showLinesChanged: false,
         showPr: false,
+        contextBarFrom: 0,
         showCompactEta: false,
         showUsageForecast: true,
     },
@@ -209,6 +211,7 @@ export function mergeConfig(userConfig) {
             : DEFAULT_CONFIG.gitStatus.showFileStats,
         pushWarningThreshold: validateCountThreshold(migrated.gitStatus?.pushWarningThreshold),
         pushCriticalThreshold: validateCountThreshold(migrated.gitStatus?.pushCriticalThreshold),
+        compact: typeof migrated.gitStatus?.compact === 'boolean' ? migrated.gitStatus.compact : DEFAULT_CONFIG.gitStatus.compact,
     };
     const display = {
         showModel: typeof migrated.display?.showModel === 'boolean'
@@ -282,6 +285,7 @@ export function mergeConfig(userConfig) {
         showSessionName: typeof migrated.display?.showSessionName === 'boolean' ? migrated.display.showSessionName : DEFAULT_CONFIG.display.showSessionName,
         showLinesChanged: typeof migrated.display?.showLinesChanged === 'boolean' ? migrated.display.showLinesChanged : DEFAULT_CONFIG.display.showLinesChanged,
         showPr: typeof migrated.display?.showPr === 'boolean' ? migrated.display.showPr : DEFAULT_CONFIG.display.showPr,
+        contextBarFrom: validateThreshold(migrated.display?.contextBarFrom, DEFAULT_CONFIG.display.contextBarFrom),
         showCompactEta: typeof migrated.display?.showCompactEta === 'boolean' ? migrated.display.showCompactEta : DEFAULT_CONFIG.display.showCompactEta,
         showUsageForecast: typeof migrated.display?.showUsageForecast === 'boolean' ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast,
     };

@@ -69,11 +69,12 @@ export function renderSessionLine(ctx: RenderContext): string {
   const modelQualifier = providerLabel ?? undefined;
   const modelDisplay = modelQualifier ? `${model} | ${modelQualifier}` : model;
 
-  if (display?.showModel !== false && display?.showContextBar !== false) {
+  const showBar = display?.showContextBar !== false && percent >= (display?.contextBarFrom ?? 0);
+  if (display?.showModel !== false && showBar) {
     parts.push(`${modelColor(`[${modelDisplay}]`, colors)} ${bar} ${contextValueDisplay}`);
   } else if (display?.showModel !== false) {
     parts.push(`${modelColor(`[${modelDisplay}]`, colors)} ${contextValueDisplay}`);
-  } else if (display?.showContextBar !== false) {
+  } else if (showBar) {
     parts.push(`${bar} ${contextValueDisplay}`);
   } else {
     parts.push(contextValueDisplay);
@@ -113,7 +114,9 @@ export function renderSessionLine(ctx: RenderContext): string {
       if (statParts.length > 0) gitParts.push(` ${statParts.join(' ')}`);
     }
 
-    gitPart = `${gitColor('git:(', colors)}${gitBranchColor(gitParts.join(''), colors)}${gitColor(')', colors)}`;
+    gitPart = gitConfig?.compact
+      ? gitBranchColor(gitParts.join(''), colors)
+      : `${gitColor('git:(', colors)}${gitBranchColor(gitParts.join(''), colors)}${gitColor(')', colors)}`;
   }
 
   if (projectPart && gitPart) {

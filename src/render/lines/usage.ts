@@ -9,10 +9,11 @@ import { getAdaptiveBarWidth } from "../../utils/terminal.js";
 import { formatResetTime, formatUsageWindowPart } from "../format.js";
 
 export function renderUsageLine(ctx: RenderContext): string | null {
-  const sessions = (ctx.activeSessions ?? 0) >= MIN_SESSIONS_SHOWN && ctx.usageData
+  const quota = renderQuotaWindows(ctx);
+  const sessions = quota && (ctx.activeSessions ?? 0) >= MIN_SESSIONS_SHOWN
     ? label(`${ctx.activeSessions} sessions`, ctx.config?.colors)
     : null;
-  const windows = [renderQuotaWindows(ctx), sessions].filter(Boolean).join(" │ ") || null;
+  const windows = [quota, sessions].filter(Boolean).join(" │ ") || null;
   const spend = ctx.config?.display?.showUsage === false || !ctx.usageData?.spend
     ? null
     : formatSpendPart(ctx, ctx.usageData.spend);

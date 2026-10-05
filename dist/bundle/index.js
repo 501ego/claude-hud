@@ -875,7 +875,8 @@ var DEFAULT_CONFIG = {
     showAheadBehind: true,
     showFileStats: false,
     pushWarningThreshold: 0,
-    pushCriticalThreshold: 0
+    pushCriticalThreshold: 0,
+    compact: false
   },
   display: {
     showModel: true,
@@ -909,6 +910,7 @@ var DEFAULT_CONFIG = {
     showSessionName: false,
     showLinesChanged: false,
     showPr: false,
+    contextBarFrom: 0,
     showCompactEta: false,
     showUsageForecast: true
   },
@@ -1020,7 +1022,8 @@ function mergeConfig(userConfig) {
     showAheadBehind: typeof migrated.gitStatus?.showAheadBehind === "boolean" ? migrated.gitStatus.showAheadBehind : DEFAULT_CONFIG.gitStatus.showAheadBehind,
     showFileStats: typeof migrated.gitStatus?.showFileStats === "boolean" ? migrated.gitStatus.showFileStats : DEFAULT_CONFIG.gitStatus.showFileStats,
     pushWarningThreshold: validateCountThreshold(migrated.gitStatus?.pushWarningThreshold),
-    pushCriticalThreshold: validateCountThreshold(migrated.gitStatus?.pushCriticalThreshold)
+    pushCriticalThreshold: validateCountThreshold(migrated.gitStatus?.pushCriticalThreshold),
+    compact: typeof migrated.gitStatus?.compact === "boolean" ? migrated.gitStatus.compact : DEFAULT_CONFIG.gitStatus.compact
   };
   const display = {
     showModel: typeof migrated.display?.showModel === "boolean" ? migrated.display.showModel : DEFAULT_CONFIG.display.showModel,
@@ -1054,6 +1057,7 @@ function mergeConfig(userConfig) {
     showSessionName: typeof migrated.display?.showSessionName === "boolean" ? migrated.display.showSessionName : DEFAULT_CONFIG.display.showSessionName,
     showLinesChanged: typeof migrated.display?.showLinesChanged === "boolean" ? migrated.display.showLinesChanged : DEFAULT_CONFIG.display.showLinesChanged,
     showPr: typeof migrated.display?.showPr === "boolean" ? migrated.display.showPr : DEFAULT_CONFIG.display.showPr,
+    contextBarFrom: validateThreshold(migrated.display?.contextBarFrom, DEFAULT_CONFIG.display.contextBarFrom),
     showCompactEta: typeof migrated.display?.showCompactEta === "boolean" ? migrated.display.showCompactEta : DEFAULT_CONFIG.display.showCompactEta,
     showUsageForecast: typeof migrated.display?.showUsageForecast === "boolean" ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast
   };
@@ -1527,11 +1531,12 @@ function renderSessionLine(ctx) {
   const providerLabel = getProviderLabel(ctx.stdin);
   const modelQualifier = providerLabel ?? void 0;
   const modelDisplay = modelQualifier ? `${model2} | ${modelQualifier}` : model2;
-  if (display?.showModel !== false && display?.showContextBar !== false) {
+  const showBar = display?.showContextBar !== false && percent >= (display?.contextBarFrom ?? 0);
+  if (display?.showModel !== false && showBar) {
     parts.push(`${model(`[${modelDisplay}]`, colors)} ${bar} ${contextValueDisplay}`);
   } else if (display?.showModel !== false) {
     parts.push(`${model(`[${modelDisplay}]`, colors)} ${contextValueDisplay}`);
-  } else if (display?.showContextBar !== false) {
+  } else if (showBar) {
     parts.push(`${bar} ${contextValueDisplay}`);
   } else {
     parts.push(contextValueDisplay);
@@ -1564,7 +1569,7 @@ function renderSessionLine(ctx) {
       if (untracked > 0) statParts.push(`?${untracked}`);
       if (statParts.length > 0) gitParts.push(` ${statParts.join(" ")}`);
     }
-    gitPart = `${git("git:(", colors)}${gitBranch(gitParts.join(""), colors)}${git(")", colors)}`;
+    gitPart = gitConfig?.compact ? gitBranch(gitParts.join(""), colors) : `${git("git:(", colors)}${gitBranch(gitParts.join(""), colors)}${git(")", colors)}`;
   }
   if (projectPart && gitPart) {
     parts.push(`${projectPart} ${gitPart}`);
@@ -1693,6 +1698,7 @@ function renderSessionLine(ctx) {
 // src/render/tools-line.ts
 var SHOW_ELAPSED_AFTER_MS = 3e3;
 var MAX_ERROR_TOOLS = 4;
+var RECENT_ERROR_MS = 10 * 60 * 1e3;
 function renderToolsLine(ctx) {
   const { tools: tools2 } = ctx.transcript;
   const colors = ctx.config?.colors;
@@ -1711,7 +1717,10 @@ function renderToolsLine(ctx) {
   }
   const errorCounts = /* @__PURE__ */ new Map();
   for (const tool of completedTools) {
-    if (tool.status === "error") errorCounts.set(tool.name, (errorCounts.get(tool.name) ?? 0) + 1);
+    const failedAt = (tool.endTime ?? tool.startTime).getTime();
+    if (tool.status === "error" && now - failedAt <= RECENT_ERROR_MS) {
+      errorCounts.set(tool.name, (errorCounts.get(tool.name) ?? 0) + 1);
+    }
   }
   const errorParts = Array.from(errorCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, MAX_ERROR_TOOLS).map(([name, errors]) => `${tools(name, colors)} ${red(`${errors}\u2717`)}`);
   if (errorParts.length > 0) {
@@ -1857,7 +1866,7 @@ function renderIdentityLine(ctx) {
   const barWidth = getAdaptiveBarWidth(ctx.terminalWidth);
   const markerPercent = (1 - AUTOCOMPACT_BUFFER_PERCENT) * 100;
   const contextBar = display?.showAutocompactMarker === true ? coloredBarWithMarker(rawPercent, barWidth, markerPercent, void 0, colors) : coloredBar(percent, barWidth, colors);
-  let line = display?.showContextBar !== false ? `${label("Context", colors)} ${contextBar} ${contextValueDisplay}` : `${label("Context", colors)} ${contextValueDisplay}`;
+  let line = display?.showContextBar !== false && percent >= (display?.contextBarFrom ?? 0) ? `${label("Context", colors)} ${contextBar} ${contextValueDisplay}` : `${label("Context", colors)} ${contextValueDisplay}`;
   if (display?.showCompactEta !== false && ctx.compactEtaMin != null && ctx.compactEtaMin >= 0 && ctx.compactEtaMin <= 120) {
     const etaText = ` compact in ~${formatMinutes(ctx.compactEtaMin)}`;
     line += ctx.compactEtaMin <= COMPACT_CRITICAL_MIN ? critical(etaText, colors) : ctx.compactEtaMin <= COMPACT_WARNING_MIN ? warning(etaText, colors) : label(etaText, colors);
@@ -1920,7 +1929,7 @@ function renderProjectLine(ctx) {
       if (deleted > 0) diffParts.push(red(`-${deleted}`));
       if (diffParts.length > 0) gitInner.push(`[${diffParts.join(" ")}]`);
     }
-    gitPart = `${git("git:(", colors)}${gitInner.join(" ")}${git(")", colors)}`;
+    gitPart = gitConfig?.compact ? gitInner.join(" ") : `${git("git:(", colors)}${gitInner.join(" ")}${git(")", colors)}`;
   }
   const prPart = display?.showPr === true ? formatPrBadge(ctx, colors) : "";
   const location = [projectPart, gitPart, prPart].filter(Boolean).join(" ");
@@ -2049,8 +2058,9 @@ function renderEnvironmentLine(ctx) {
 // src/render/lines/usage.ts
 var MIN_SESSIONS_SHOWN = 2;
 function renderUsageLine(ctx) {
-  const sessions = (ctx.activeSessions ?? 0) >= MIN_SESSIONS_SHOWN && ctx.usageData ? label(`${ctx.activeSessions} sessions`, ctx.config?.colors) : null;
-  const windows = [renderQuotaWindows(ctx), sessions].filter(Boolean).join(" \u2502 ") || null;
+  const quota = renderQuotaWindows(ctx);
+  const sessions = quota && (ctx.activeSessions ?? 0) >= MIN_SESSIONS_SHOWN ? label(`${ctx.activeSessions} sessions`, ctx.config?.colors) : null;
+  const windows = [quota, sessions].filter(Boolean).join(" \u2502 ") || null;
   const spend = ctx.config?.display?.showUsage === false || !ctx.usageData?.spend ? null : formatSpendPart(ctx, ctx.usageData.spend);
   if (windows && spend) return `${windows} \u2502 ${spend}`;
   return windows ?? spend;

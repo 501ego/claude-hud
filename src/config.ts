@@ -96,6 +96,8 @@ export interface HudConfig {
     showFileStats: boolean;
     pushWarningThreshold: number;
     pushCriticalThreshold: number;
+    /** Show the branch as `main*` instead of `git:(main*)` */
+    compact: boolean;
   };
   display: {
     showModel: boolean;
@@ -132,6 +134,8 @@ export interface HudConfig {
     showLinesChanged: boolean;
     /** Open PR / MR badge next to the git branch, from stdin `pr` */
     showPr: boolean;
+    /** Context percent from which the bar is drawn; below it only the number shows */
+    contextBarFrom: number;
     showCompactEta: boolean;
     showUsageForecast: boolean;
   };
@@ -159,6 +163,7 @@ export const DEFAULT_CONFIG: HudConfig = {
     showFileStats: false,
     pushWarningThreshold: 0,
     pushCriticalThreshold: 0,
+    compact: false,
   },
   display: {
     showModel: true,
@@ -192,6 +197,7 @@ export const DEFAULT_CONFIG: HudConfig = {
     showSessionName: false,
     showLinesChanged: false,
     showPr: false,
+    contextBarFrom: 0,
     showCompactEta: false,
     showUsageForecast: true,
   },
@@ -355,6 +361,7 @@ export function mergeConfig(userConfig: Partial<HudConfig>): HudConfig {
       : DEFAULT_CONFIG.gitStatus.showFileStats,
     pushWarningThreshold: validateCountThreshold(migrated.gitStatus?.pushWarningThreshold),
     pushCriticalThreshold: validateCountThreshold(migrated.gitStatus?.pushCriticalThreshold),
+    compact: typeof migrated.gitStatus?.compact === 'boolean' ? migrated.gitStatus.compact : DEFAULT_CONFIG.gitStatus.compact,
   };
 
   const display = {
@@ -429,6 +436,7 @@ export function mergeConfig(userConfig: Partial<HudConfig>): HudConfig {
     showSessionName: typeof migrated.display?.showSessionName === 'boolean' ? migrated.display.showSessionName : DEFAULT_CONFIG.display.showSessionName,
     showLinesChanged: typeof migrated.display?.showLinesChanged === 'boolean' ? migrated.display.showLinesChanged : DEFAULT_CONFIG.display.showLinesChanged,
     showPr: typeof migrated.display?.showPr === 'boolean' ? migrated.display.showPr : DEFAULT_CONFIG.display.showPr,
+    contextBarFrom: validateThreshold(migrated.display?.contextBarFrom, DEFAULT_CONFIG.display.contextBarFrom),
     showCompactEta: typeof migrated.display?.showCompactEta === 'boolean' ? migrated.display.showCompactEta : DEFAULT_CONFIG.display.showCompactEta,
     showUsageForecast: typeof migrated.display?.showUsageForecast === 'boolean' ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast,
   };

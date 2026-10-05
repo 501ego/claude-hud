@@ -65,6 +65,8 @@ export interface HudConfig {
         showFileStats: boolean;
         pushWarningThreshold: number;
         pushCriticalThreshold: number;
+        /** Show the branch as `main*` instead of `git:(main*)` */
+        compact: boolean;
     };
     display: {
         showModel: boolean;
@@ -101,6 +103,8 @@ export interface HudConfig {
         showLinesChanged: boolean;
         /** Open PR / MR badge next to the git branch, from stdin `pr` */
         showPr: boolean;
+        /** Context percent from which the bar is drawn; below it only the number shows */
+        contextBarFrom: number;
         showCompactEta: boolean;
         showUsageForecast: boolean;
     };

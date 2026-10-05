@@ -141,7 +141,7 @@ test('render wraps long lines to terminal width and keeps all activity lines vis
     sevenDayResetAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
   };
   ctx.transcript.tools = [
-    { id: 'tool-1', name: 'Read', status: 'error', startTime: new Date(0), endTime: new Date(0), duration: 0 },
+    { id: 'tool-1', name: 'Read', status: 'error', startTime: new Date(), endTime: new Date(), duration: 0 },
   ];
   ctx.transcript.agents = [
     { id: 'agent-1', type: 'plan-a', status: 'running', startTime: new Date(Date.now() - 5000) },
@@ -399,7 +399,7 @@ test('render clamps separator width in narrow terminals', () => {
   const ctx = baseContext();
   ctx.config.showSeparators = true;
   ctx.transcript.tools = [
-    { id: 'tool-1', name: 'Read', status: 'error', startTime: new Date(0), endTime: new Date(0), duration: 0 },
+    { id: 'tool-1', name: 'Read', status: 'error', startTime: new Date(), endTime: new Date(), duration: 0 },
   ];
 
   let lines = [];

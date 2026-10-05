@@ -5,6 +5,8 @@ import { formatDurationMs } from './format.js';
 /** A running tool shows its clock once it has taken this long. */
 const SHOW_ELAPSED_AFTER_MS = 3000;
 const MAX_ERROR_TOOLS = 4;
+/** Failures older than this are history, not something to act on. */
+const RECENT_ERROR_MS = 10 * 60 * 1000;
 
 export function renderToolsLine(ctx: RenderContext): string | null {
   const { tools } = ctx.transcript;
@@ -30,7 +32,10 @@ export function renderToolsLine(ctx: RenderContext): string | null {
   // Finished calls only matter when they failed: count errors per tool.
   const errorCounts = new Map<string, number>();
   for (const tool of completedTools) {
-    if (tool.status === 'error') errorCounts.set(tool.name, (errorCounts.get(tool.name) ?? 0) + 1);
+    const failedAt = (tool.endTime ?? tool.startTime).getTime();
+    if (tool.status === 'error' && now - failedAt <= RECENT_ERROR_MS) {
+      errorCounts.set(tool.name, (errorCounts.get(tool.name) ?? 0) + 1);
+    }
   }
 
   const errorParts = Array.from(errorCounts.entries())

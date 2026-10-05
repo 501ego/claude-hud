@@ -566,6 +566,8 @@ Place this file at `~/.claude/plugins/claude-hud/config.json`. Changes take effe
 | `display.showSessionName` | `boolean` | `false` | Session name on the Session line |
 | `display.showLinesChanged` | `boolean` | `false` | Lines added/removed this session |
 | `display.showPr` | `boolean` | `false` | Open PR / MR badge next to the branch |
+| `display.contextBarFrom` | `number` | `0` | Context percent from which the bar is drawn; below it only the number shows |
+| `gitStatus.compact` | `boolean` | `false` | Show the branch as `main*` instead of `git:(main*)` |
 | `display.showUsage` | `boolean` | `true` | Rate limit usage bars |
 | `display.showContextBar` | `boolean` | `true` | Context usage bar |
 | `display.showModel` | `boolean` | `true` | Model name badge |

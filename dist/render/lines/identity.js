@@ -38,7 +38,7 @@ export function renderIdentityLine(ctx) {
     const contextBar = display?.showAutocompactMarker === true
         ? coloredBarWithMarker(rawPercent, barWidth, markerPercent, undefined, colors)
         : coloredBar(percent, barWidth, colors);
-    let line = display?.showContextBar !== false
+    let line = display?.showContextBar !== false && percent >= (display?.contextBarFrom ?? 0)
         ? `${label('Context', colors)} ${contextBar} ${contextValueDisplay}`
         : `${label('Context', colors)} ${contextValueDisplay}`;
     if (display?.showCompactEta !== false

@@ -50,7 +50,9 @@ export function renderProjectLine(ctx: RenderContext): string | null {
       if (diffParts.length > 0) gitInner.push(`[${diffParts.join(' ')}]`);
     }
 
-    gitPart = `${gitColor('git:(', colors)}${gitInner.join(' ')}${gitColor(')', colors)}`;
+    gitPart = gitConfig?.compact
+      ? gitInner.join(' ')
+      : `${gitColor('git:(', colors)}${gitInner.join(' ')}${gitColor(')', colors)}`;
   }
 
   const prPart = display?.showPr === true ? formatPrBadge(ctx, colors) : '';

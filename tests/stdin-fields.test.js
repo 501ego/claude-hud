@@ -515,3 +515,41 @@ test('renderUsageLine hides the weekly window below its threshold by default', (
   ctx.usageData = getUsageFromStdin(stdin);
   assert.ok(!strip(renderUsageLine(ctx)).includes('[wk]'));
 });
+
+// --- simple 5 ---
+
+test('renderToolsLine forgets failures older than ten minutes', async () => {
+  const { renderToolsLine } = await import('../dist/render/tools-line.js');
+  const ago = (min) => new Date(Date.now() - min * 60000);
+  const tools = [
+    { id: 'old', name: 'Bash', status: 'error', startTime: ago(31), endTime: ago(30) },
+    { id: 'new', name: 'Grep', status: 'error', startTime: ago(3), endTime: ago(2) },
+  ];
+  const line = strip(renderToolsLine({ transcript: { tools }, config: {} }));
+  assert.equal(line, 'Grep 1\u2717');
+  assert.equal(renderToolsLine({ transcript: { tools: [tools[0]] }, config: {} }), null);
+});
+
+test('gitStatus.compact drops the git:( ) wrapper', () => {
+  const gitStatus = { branch: 'main', isDirty: true, ahead: 0, behind: 0 };
+  const plain = renderCtx({ cwd: '/w/app' }, {}, { gitStatus });
+  const compact = renderCtx({ cwd: '/w/app' }, {}, { gitStatus });
+  compact.config = mergeConfig({ gitStatus: { compact: true } });
+  assert.ok(strip(renderProjectLine(plain)).includes('git:(main*)'));
+  const compactLine = strip(renderProjectLine(compact));
+  assert.ok(compactLine.includes('app main*') && !compactLine.includes('git:('), compactLine);
+});
+
+test('display.contextBarFrom shows only the number below the threshold', async () => {
+  const { renderIdentityLine } = await import('../dist/render/lines/identity.js');
+  const at = (pct) => strip(renderIdentityLine(renderCtx({ context_window: { context_window_size: 1000000, used_percentage: pct } }, { contextBarFrom: 50 })));
+  assert.equal(at(22), 'Context 22%');
+  assert.match(at(61), /Context [\u2588\u2591]+ 61%/);
+});
+
+test('renderUsageLine drops the session count when the quota is hidden', () => {
+  const stdin = { rate_limits: { five_hour: { used_percentage: 41 } } };
+  const ctx = renderCtx(stdin, { usageThreshold: 50 }, { activeSessions: 3 });
+  ctx.usageData = getUsageFromStdin(stdin);
+  assert.equal(renderUsageLine(ctx), null);
+});
