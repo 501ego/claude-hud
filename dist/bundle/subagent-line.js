@@ -295,8 +295,8 @@ function migrateConfig(userConfig) {
   }
   return migrated;
 }
-function validateThreshold(value, max = 100) {
-  if (typeof value !== "number") return 0;
+function validateThreshold(value, fallback, max = 100) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.max(0, Math.min(max, value));
 }
 function validateCountThreshold(value) {
@@ -337,9 +337,9 @@ function mergeConfig(userConfig) {
     showSessionTokens: typeof migrated.display?.showSessionTokens === "boolean" ? migrated.display.showSessionTokens : DEFAULT_CONFIG.display.showSessionTokens,
     showOutputStyle: typeof migrated.display?.showOutputStyle === "boolean" ? migrated.display.showOutputStyle : DEFAULT_CONFIG.display.showOutputStyle,
     autocompactBuffer: validateAutocompactBuffer(migrated.display?.autocompactBuffer) ? migrated.display.autocompactBuffer : DEFAULT_CONFIG.display.autocompactBuffer,
-    usageThreshold: validateThreshold(migrated.display?.usageThreshold, 100),
-    sevenDayThreshold: validateThreshold(migrated.display?.sevenDayThreshold, 100),
-    environmentThreshold: validateThreshold(migrated.display?.environmentThreshold, 100),
+    usageThreshold: validateThreshold(migrated.display?.usageThreshold, DEFAULT_CONFIG.display.usageThreshold),
+    sevenDayThreshold: validateThreshold(migrated.display?.sevenDayThreshold, DEFAULT_CONFIG.display.sevenDayThreshold),
+    environmentThreshold: validateThreshold(migrated.display?.environmentThreshold, DEFAULT_CONFIG.display.environmentThreshold),
     modelFormat: validateModelFormat(migrated.display?.modelFormat) ? migrated.display.modelFormat : DEFAULT_CONFIG.display.modelFormat,
     modelOverride: typeof migrated.display?.modelOverride === "string" ? migrated.display.modelOverride.slice(0, 80) : DEFAULT_CONFIG.display.modelOverride,
     customLine: typeof migrated.display?.customLine === "string" ? migrated.display.customLine.slice(0, 80) : DEFAULT_CONFIG.display.customLine,

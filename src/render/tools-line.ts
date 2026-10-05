@@ -4,6 +4,7 @@ import { formatDurationMs } from './format.js';
 
 /** A running tool shows its clock once it has taken this long. */
 const SHOW_ELAPSED_AFTER_MS = 3000;
+const MAX_ERROR_TOOLS = 4;
 
 export function renderToolsLine(ctx: RenderContext): string | null {
   const { tools } = ctx.transcript;
@@ -26,26 +27,19 @@ export function renderToolsLine(ctx: RenderContext): string | null {
     parts.push(`${yellow('◐')} ${cyan(tool.name)}${elapsed}${target ? label(`: ${target}`, colors) : ''}`);
   }
 
-  const toolCounts = new Map<string, number>();
+  // Finished calls only matter when they failed: count errors per tool.
   const errorCounts = new Map<string, number>();
   for (const tool of completedTools) {
-    toolCounts.set(tool.name, (toolCounts.get(tool.name) ?? 0) + 1);
     if (tool.status === 'error') errorCounts.set(tool.name, (errorCounts.get(tool.name) ?? 0) + 1);
   }
 
-  const sortedTools = Array.from(toolCounts.entries())
+  const errorParts = Array.from(errorCounts.entries())
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 4);
+    .slice(0, MAX_ERROR_TOOLS)
+    .map(([name, errors]) => `${toolsColor(name, colors)} ${red(`${errors}✗`)}`);
 
-  const completedParts: string[] = [];
-  for (const [name, count] of sortedTools) {
-    const errors = errorCounts.get(name);
-    const errorPart = errors ? ` ${red(`${errors}✗`)}` : '';
-    completedParts.push(`${toolsColor(name, colors)}${label(`× ${count}`, colors)}${errorPart}`);
-  }
-
-  if (completedParts.length > 0) {
-    parts.push(completedParts.join('  '));
+  if (errorParts.length > 0) {
+    parts.push(errorParts.join('  '));
   }
 
   if (parts.length === 0) {

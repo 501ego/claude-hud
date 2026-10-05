@@ -650,13 +650,13 @@ test('renderSessionLine displays branch with slashes', () => {
   assert.ok(line.includes('feature/add-auth'));
 });
 
-test('renderToolsLine renders running and completed tools', () => {
+test('renderToolsLine renders running tools and failed ones', () => {
   const ctx = baseContext();
   ctx.transcript.tools = [
     {
       id: 'tool-1',
       name: 'Read',
-      status: 'completed',
+      status: 'error',
       startTime: new Date(0),
       endTime: new Date(0),
       duration: 0,
@@ -1317,7 +1317,7 @@ test('render adds separator line when showSeparators is true and activity exists
   const ctx = baseContext();
   ctx.config.showSeparators = true;
   ctx.transcript.tools = [
-    { id: 'tool-1', name: 'Read', status: 'completed', startTime: new Date(0), endTime: new Date(0), duration: 0 },
+    { id: 'tool-1', name: 'Read', status: 'error', startTime: new Date(0), endTime: new Date(0), duration: 0 },
   ];
 
   const logs = [];
@@ -1551,7 +1551,7 @@ test('render expanded layout honors custom elementOrder including activity place
   ctx.claudeMdCount = 1;
   ctx.rulesCount = 2;
   ctx.transcript.tools = [
-    { id: 'tool-1', name: 'Read', status: 'completed', startTime: new Date(0), endTime: new Date(0), duration: 0 },
+    { id: 'tool-1', name: 'Read', status: 'error', startTime: new Date(0), endTime: new Date(0), duration: 0 },
   ];
   ctx.transcript.agents = [
     { id: 'agent-1', type: 'planner', status: 'running', startTime: new Date(Date.now() - 5000) },
@@ -1604,7 +1604,7 @@ test('render expanded layout omits elements not present in elementOrder', () => 
   };
   ctx.claudeMdCount = 1;
   ctx.transcript.tools = [
-    { id: 'tool-1', name: 'Read', status: 'completed', startTime: new Date(0), endTime: new Date(0), duration: 0 },
+    { id: 'tool-1', name: 'Read', status: 'error', startTime: new Date(0), endTime: new Date(0), duration: 0 },
   ];
   ctx.transcript.agents = [
     { id: 'agent-1', type: 'planner', status: 'running', startTime: new Date(Date.now() - 5000) },
@@ -1681,7 +1681,7 @@ test('render compact layout keeps activity lines even when elementOrder omits th
   const ctx = baseContext();
   ctx.stdin.cwd = '/tmp/my-project';
   ctx.transcript.tools = [
-    { id: 'tool-1', name: 'Read', status: 'completed', startTime: new Date(0), endTime: new Date(0), duration: 0 },
+    { id: 'tool-1', name: 'Read', status: 'error', startTime: new Date(0), endTime: new Date(0), duration: 0 },
   ];
   ctx.transcript.todos = [
     { content: 'todo-marker', status: 'in_progress' },

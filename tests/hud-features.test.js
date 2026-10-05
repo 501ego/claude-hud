@@ -86,13 +86,13 @@ function sessionCtx() {
   };
 }
 
-test('renderSessionStatsLine shows duration, models used, tokens and API-equiv cost (no savings/API)', () => {
+test('renderSessionStatsLine shows duration, models used and API-equiv cost (no savings/API)', () => {
   const line = strip(renderSessionStatsLine(sessionCtx()));
   assert.ok(line.startsWith('Session'), line);
   assert.ok(line.includes('5h 45m'), line);
   assert.ok(line.includes('Opus 4.8'), line);
   assert.ok(line.includes('Sonnet 4.6'), line);
-  assert.ok(line.includes('tok'), line);
+  assert.ok(!line.includes('tok'), `cost replaces the token count: ${line}`);
   assert.ok(line.includes('≈ $'), line);
   assert.ok(!line.includes('saved'), `savings figure dropped: ${line}`);
   assert.ok(!line.includes('API'), `API label dropped: ${line}`);

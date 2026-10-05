@@ -73,7 +73,8 @@ export function renderSessionStatsLine(ctx) {
             const sparkPart = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0
                 ? ` ${sparkline(ctx.burnTrend)}`
                 : '';
-            parts.push(`${tokDisplay} tok${costStr}${sparkPart}`);
+            // The cost already summarizes consumption; raw tokens only when no cost is known.
+            parts.push(costStr ? `${costStr.trimStart()}${sparkPart}` : `${tokDisplay} tok${sparkPart}`);
         }
     }
     if (display?.showLinesChanged === true) {
@@ -85,7 +86,8 @@ export function renderSessionStatsLine(ctx) {
     }
     if (parts.length === 0)
         return null;
-    return `${label('Session', colors)} ${parts.join(' │ ')}`;
+    const named = display?.showSessionName === true && Boolean(sessionName);
+    return named ? parts.join(' │ ') : `${label('Session', colors)} ${parts.join(' │ ')}`;
 }
 const MIN_SESSION_NAME = 20;
 const MAX_SESSION_NAME = 60;

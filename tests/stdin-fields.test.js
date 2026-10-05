@@ -199,7 +199,8 @@ test('renderSessionStatsLine shows session name, reported cost and lines changed
   );
   const line = strip(renderSessionStatsLine(ctx));
   assert.ok(line.includes('fix login'), line);
-  assert.ok(line.includes('tok $2.50'), line);
+  assert.ok(line.startsWith('fix login │'), `named session drops the label: ${line}`);
+  assert.ok(line.includes('$2.50') && !line.includes('tok'), line);
   assert.ok(!line.includes('\u2248'), line);
   assert.ok(line.includes('+156 -23'), line);
 });
@@ -424,7 +425,8 @@ test('renderToolsLine shows how long a tool has been running and counts failures
   const line = strip(renderToolsLine({ transcript: { tools }, config: {} }));
   assert.ok(line.includes('Bash 3m12s: npm test'), line);
   assert.ok(line.includes('Read: a.ts'), line);
-  assert.ok(line.includes('Bash\u00d7 3 2\u2717'), line);
+  assert.ok(line.endsWith('Bash 2\u2717'), line);
+  assert.ok(!line.includes('\u00d7'), line);
 });
 
 test('countActiveSessions counts transcript caches touched in the last five minutes', async () => {
@@ -497,4 +499,19 @@ test('renderTodosLine draws a progress bar for the todo list', async () => {
   ];
   const line = strip(renderTodosLine({ transcript: { todos }, config: {} }));
   assert.ok(line.includes('c \u2588\u2588\u2591\u2591\u2591 2/5'), line);
+});
+
+// --- declutter ---
+
+test('mergeConfig keeps threshold defaults when the keys are absent', () => {
+  const display = mergeConfig({ display: {} }).display;
+  assert.equal(display.sevenDayThreshold, 80);
+  assert.equal(mergeConfig({ display: { sevenDayThreshold: 50 } }).display.sevenDayThreshold, 50);
+});
+
+test('renderUsageLine hides the weekly window below its threshold by default', () => {
+  const stdin = { rate_limits: { five_hour: { used_percentage: 64 }, seven_day: { used_percentage: 61 } } };
+  const ctx = renderCtx(stdin);
+  ctx.usageData = getUsageFromStdin(stdin);
+  assert.ok(!strip(renderUsageLine(ctx)).includes('[wk]'));
 });

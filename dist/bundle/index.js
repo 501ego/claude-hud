@@ -998,8 +998,8 @@ function migrateConfig(userConfig) {
   }
   return migrated;
 }
-function validateThreshold(value, max = 100) {
-  if (typeof value !== "number") return 0;
+function validateThreshold(value, fallback, max = 100) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.max(0, Math.min(max, value));
 }
 function validateCountThreshold(value) {
@@ -1040,9 +1040,9 @@ function mergeConfig(userConfig) {
     showSessionTokens: typeof migrated.display?.showSessionTokens === "boolean" ? migrated.display.showSessionTokens : DEFAULT_CONFIG.display.showSessionTokens,
     showOutputStyle: typeof migrated.display?.showOutputStyle === "boolean" ? migrated.display.showOutputStyle : DEFAULT_CONFIG.display.showOutputStyle,
     autocompactBuffer: validateAutocompactBuffer(migrated.display?.autocompactBuffer) ? migrated.display.autocompactBuffer : DEFAULT_CONFIG.display.autocompactBuffer,
-    usageThreshold: validateThreshold(migrated.display?.usageThreshold, 100),
-    sevenDayThreshold: validateThreshold(migrated.display?.sevenDayThreshold, 100),
-    environmentThreshold: validateThreshold(migrated.display?.environmentThreshold, 100),
+    usageThreshold: validateThreshold(migrated.display?.usageThreshold, DEFAULT_CONFIG.display.usageThreshold),
+    sevenDayThreshold: validateThreshold(migrated.display?.sevenDayThreshold, DEFAULT_CONFIG.display.sevenDayThreshold),
+    environmentThreshold: validateThreshold(migrated.display?.environmentThreshold, DEFAULT_CONFIG.display.environmentThreshold),
     modelFormat: validateModelFormat(migrated.display?.modelFormat) ? migrated.display.modelFormat : DEFAULT_CONFIG.display.modelFormat,
     modelOverride: typeof migrated.display?.modelOverride === "string" ? migrated.display.modelOverride.slice(0, 80) : DEFAULT_CONFIG.display.modelOverride,
     customLine: typeof migrated.display?.customLine === "string" ? migrated.display.customLine.slice(0, 80) : DEFAULT_CONFIG.display.customLine,
@@ -1692,6 +1692,7 @@ function renderSessionLine(ctx) {
 
 // src/render/tools-line.ts
 var SHOW_ELAPSED_AFTER_MS = 3e3;
+var MAX_ERROR_TOOLS = 4;
 function renderToolsLine(ctx) {
   const { tools: tools2 } = ctx.transcript;
   const colors = ctx.config?.colors;
@@ -1708,21 +1709,13 @@ function renderToolsLine(ctx) {
     const elapsed = elapsedMs >= SHOW_ELAPSED_AFTER_MS ? ` ${yellow(formatDurationMs(elapsedMs))}` : "";
     parts.push(`${yellow("\u25D0")} ${cyan(tool.name)}${elapsed}${target ? label(`: ${target}`, colors) : ""}`);
   }
-  const toolCounts = /* @__PURE__ */ new Map();
   const errorCounts = /* @__PURE__ */ new Map();
   for (const tool of completedTools) {
-    toolCounts.set(tool.name, (toolCounts.get(tool.name) ?? 0) + 1);
     if (tool.status === "error") errorCounts.set(tool.name, (errorCounts.get(tool.name) ?? 0) + 1);
   }
-  const sortedTools = Array.from(toolCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  const completedParts = [];
-  for (const [name, count] of sortedTools) {
-    const errors = errorCounts.get(name);
-    const errorPart = errors ? ` ${red(`${errors}\u2717`)}` : "";
-    completedParts.push(`${tools(name, colors)}${label(`\xD7 ${count}`, colors)}${errorPart}`);
-  }
-  if (completedParts.length > 0) {
-    parts.push(completedParts.join("  "));
+  const errorParts = Array.from(errorCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, MAX_ERROR_TOOLS).map(([name, errors]) => `${tools(name, colors)} ${red(`${errors}\u2717`)}`);
+  if (errorParts.length > 0) {
+    parts.push(errorParts.join("  "));
   }
   if (parts.length === 0) {
     return null;
@@ -2281,7 +2274,7 @@ function renderSessionStatsLine(ctx) {
       const rate = reported !== null ? formatSpendRate(reported, ctx.stdin?.cost?.total_duration_ms) : "";
       const costStr = reported !== null ? ` $${reported.toFixed(2)}${rate ? label(` \xB7 ${rate}`, colors) : ""}` : costKnown ? ` \u2248 ${rateUncertain ? "~$" : "$"}${totalCost.toFixed(2)}` : "";
       const sparkPart = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0 ? ` ${sparkline(ctx.burnTrend)}` : "";
-      parts.push(`${tokDisplay} tok${costStr}${sparkPart}`);
+      parts.push(costStr ? `${costStr.trimStart()}${sparkPart}` : `${tokDisplay} tok${sparkPart}`);
     }
   }
   if (display?.showLinesChanged === true) {
@@ -2292,7 +2285,8 @@ function renderSessionStatsLine(ctx) {
     }
   }
   if (parts.length === 0) return null;
-  return `${label("Session", colors)} ${parts.join(" \u2502 ")}`;
+  const named = display?.showSessionName === true && Boolean(sessionName);
+  return named ? parts.join(" \u2502 ") : `${label("Session", colors)} ${parts.join(" \u2502 ")}`;
 }
 var MIN_SESSION_NAME = 20;
 var MAX_SESSION_NAME = 60;
