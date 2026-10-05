@@ -417,3 +417,48 @@ test('renderSubagentLines titles a real 2.1.289 task by its description and show
   assert.ok(text.includes('15% 155k tok 1m1s: Reviewing Figure 1'), text);
   assert.ok(!text.includes('local_agent'), text);
 });
+
+// --- batch 3 ---
+
+test('renderToolsLine shows how long a tool has been running and counts failures', async () => {
+  const { renderToolsLine } = await import('../dist/render/tools-line.js');
+  const tools = [
+    { id: 'r', name: 'Bash', target: 'npm test', status: 'running', startTime: new Date(Date.now() - 192000) },
+    { id: 'q', name: 'Read', target: 'a.ts', status: 'running', startTime: new Date() },
+    { id: 'c1', name: 'Bash', status: 'completed', startTime: new Date() },
+    { id: 'c2', name: 'Bash', status: 'error', startTime: new Date() },
+    { id: 'c3', name: 'Bash', status: 'error', startTime: new Date() },
+  ];
+  const line = strip(renderToolsLine({ transcript: { tools }, config: {} }));
+  assert.ok(line.includes('Bash 3m12s: npm test'), line);
+  assert.ok(line.includes('Read: a.ts'), line);
+  assert.ok(line.includes('Bash\u00d7 3 2\u2717'), line);
+});
+
+test('countActiveSessions counts transcript caches touched in the last five minutes', async () => {
+  const { countActiveSessions } = await import('../dist/state/active-sessions.js');
+  await withConfigDir(async (dir) => {
+    const cacheDir = path.join(dir, 'plugins', 'claude-hud', 'transcript-cache');
+    await mkdir(cacheDir, { recursive: true });
+    for (const name of ['a.json', 'b.json', 'old.json']) await writeFile(path.join(cacheDir, name), '{}');
+    const old = new Date(Date.now() - 10 * 60 * 1000);
+    await utimes(path.join(cacheDir, 'old.json'), old, old);
+    assert.equal(countActiveSessions(), 2);
+  });
+});
+
+test('renderUsageLine names concurrent sessions from two upward', () => {
+  const stdin = { rate_limits: { five_hour: { used_percentage: 40 } } };
+  const usageData = getUsageFromStdin(stdin);
+  const many = strip(renderUsageLine(renderCtx(stdin, {}, { usageData, activeSessions: 3 })));
+  const one = strip(renderUsageLine(renderCtx(stdin, {}, { usageData, activeSessions: 1 })));
+  assert.ok(many.endsWith('\u2502 3 sessions'), many);
+  assert.ok(!one.includes('sessions'), one);
+});
+
+test('the esbuild bundles expose the launcher entry points', async () => {
+  const hud = await import('../dist/bundle/index.js');
+  const sub = await import('../dist/bundle/subagent-line.js');
+  assert.equal(typeof hud.main, 'function');
+  assert.equal(typeof sub.mainSubagents, 'function');
+});

@@ -1,4 +1,7 @@
-import { yellow, cyan, label, tools as toolsColor } from './colors.js';
+import { yellow, cyan, red, label, tools as toolsColor } from './colors.js';
+import { formatDurationMs } from './format.js';
+/** A running tool shows its clock once it has taken this long. */
+const SHOW_ELAPSED_AFTER_MS = 3000;
 export function renderToolsLine(ctx) {
     const { tools } = ctx.transcript;
     const colors = ctx.config?.colors;
@@ -8,21 +11,28 @@ export function renderToolsLine(ctx) {
     const parts = [];
     const runningTools = tools.filter((t) => t.status === 'running');
     const completedTools = tools.filter((t) => t.status === 'completed' || t.status === 'error');
+    const now = Date.now();
     for (const tool of runningTools.slice(-2)) {
         const target = tool.target ? formatTarget(tool.name, tool.target) : '';
-        parts.push(`${yellow('◐')} ${cyan(tool.name)}${target ? label(`: ${target}`, colors) : ''}`);
+        const elapsedMs = now - tool.startTime.getTime();
+        const elapsed = elapsedMs >= SHOW_ELAPSED_AFTER_MS ? ` ${yellow(formatDurationMs(elapsedMs))}` : '';
+        parts.push(`${yellow('◐')} ${cyan(tool.name)}${elapsed}${target ? label(`: ${target}`, colors) : ''}`);
     }
     const toolCounts = new Map();
+    const errorCounts = new Map();
     for (const tool of completedTools) {
-        const count = toolCounts.get(tool.name) ?? 0;
-        toolCounts.set(tool.name, count + 1);
+        toolCounts.set(tool.name, (toolCounts.get(tool.name) ?? 0) + 1);
+        if (tool.status === 'error')
+            errorCounts.set(tool.name, (errorCounts.get(tool.name) ?? 0) + 1);
     }
     const sortedTools = Array.from(toolCounts.entries())
         .sort((a, b) => b[1] - a[1])
         .slice(0, 4);
     const completedParts = [];
     for (const [name, count] of sortedTools) {
-        completedParts.push(`${toolsColor(name, colors)}${label(`× ${count}`, colors)}`);
+        const errors = errorCounts.get(name);
+        const errorPart = errors ? ` ${red(`${errors}✗`)}` : '';
+        completedParts.push(`${toolsColor(name, colors)}${label(`× ${count}`, colors)}${errorPart}`);
     }
     if (completedParts.length > 0) {
         parts.push(completedParts.join('  '));

@@ -1,6 +1,6 @@
 {
   "name": "claude-hud",
-  "version": "0.0.21",
+  "version": "0.0.22",
   "description": "Real-time statusline HUD for Claude Code",
   "type": "module",
   "main": "dist/index.js",
@@ -12,7 +12,8 @@
     ".claude-plugin/"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && npm run bundle",
+    "bundle": "esbuild src/index.ts src/subagent-line.ts --bundle --platform=node --format=esm --target=node18 --outdir=dist/bundle --log-level=warning",
     "dev": "tsc --watch",
     "test": "npm run build && node --test",
     "test:coverage": "npm run build && c8 --reporter=text --reporter=lcov node --test",
@@ -43,6 +44,7 @@
   "devDependencies": {
     "@types/node": "^25.5.2",
     "c8": "^11.0.0",
+    "esbuild": "0.28.2",
     "typescript": "^6.0.2"
   }
 }

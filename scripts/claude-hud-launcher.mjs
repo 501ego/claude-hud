@@ -17,6 +17,14 @@ watchdog.unref();
 const PLUGIN_KEY = "claude-hud@claude-hud";
 const SUBAGENT_MODE = process.argv.includes("--subagents");
 const ENTRY_FILE = SUBAGENT_MODE ? "subagent-line.js" : "index.js";
+
+/** Single-file esbuild output loads ~25 ms faster than ~35 separate modules; fall back to them. */
+function entryIn(distDir) {
+  const bundled = join(distDir, "bundle", ENTRY_FILE);
+  if (existsSync(bundled)) return bundled;
+  const modular = join(distDir, ENTRY_FILE);
+  return existsSync(modular) ? modular : null;
+}
 const VERSION_DIR = /^\d+(\.\d+)*$/;
 
 function getHomeDir() {
@@ -57,8 +65,7 @@ function readRecordedInstall(claudeDir) {
     const raw = JSON.parse(readFileSync(join(claudeDir, "plugins", "installed_plugins.json"), "utf8"));
     const installPath = raw?.plugins?.[PLUGIN_KEY]?.[0]?.installPath;
     if (typeof installPath !== "string") return null;
-    const entry = join(installPath, "dist", ENTRY_FILE);
-    return existsSync(entry) ? entry : null;
+    return entryIn(join(installPath, "dist"));
   } catch {
     return null;
   }
@@ -74,10 +81,10 @@ function scanCache(claudeDir) {
     const versions = readdirSync(cacheRoot)
       .filter((v) => VERSION_DIR.test(v))
       .filter((v) => !existsSync(join(cacheRoot, v, ".orphaned_at")))
-      .filter((v) => existsSync(join(cacheRoot, v, "dist", ENTRY_FILE)))
+      .filter((v) => entryIn(join(cacheRoot, v, "dist")) !== null)
       .sort(compareVersions);
     if (versions.length > 0) {
-      return join(cacheRoot, versions[versions.length - 1], "dist", ENTRY_FILE);
+      return entryIn(join(cacheRoot, versions[versions.length - 1], "dist"));
     }
   } catch {
     // no cache install; try the marketplace clone below
@@ -92,13 +99,7 @@ function resolveHudEntry() {
     return recorded;
   }
 
-  const marketplaceEntry = join(
-    claudeDir, "plugins", "marketplaces", "claude-hud", "dist", ENTRY_FILE,
-  );
-  if (existsSync(marketplaceEntry)) {
-    return marketplaceEntry;
-  }
-  return null;
+  return entryIn(join(claudeDir, "plugins", "marketplaces", "claude-hud", "dist"));
 }
 
 const entry = resolveHudEntry();

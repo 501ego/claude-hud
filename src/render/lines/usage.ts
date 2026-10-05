@@ -2,11 +2,17 @@ import type { RenderContext, SpendLimitData } from "../../types.js";
 import { isLimitReached } from "../../types.js";
 import { getProviderLabel } from "../../stdin.js";
 import { critical, label } from "../colors.js";
+
+/** Other sessions draw on the same quota; worth saying from two upward. */
+const MIN_SESSIONS_SHOWN = 2;
 import { getAdaptiveBarWidth } from "../../utils/terminal.js";
 import { formatResetTime, formatUsageWindowPart } from "../format.js";
 
 export function renderUsageLine(ctx: RenderContext): string | null {
-  const windows = renderQuotaWindows(ctx);
+  const sessions = (ctx.activeSessions ?? 0) >= MIN_SESSIONS_SHOWN && ctx.usageData
+    ? label(`${ctx.activeSessions} sessions`, ctx.config?.colors)
+    : null;
+  const windows = [renderQuotaWindows(ctx), sessions].filter(Boolean).join(" │ ") || null;
   const spend = ctx.config?.display?.showUsage === false || !ctx.usageData?.spend
     ? null
     : formatSpendPart(ctx, ctx.usageData.spend);

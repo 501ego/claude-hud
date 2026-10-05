@@ -14,6 +14,7 @@ import { readBurnSamples, readBurnTrend, writeBurnSamples } from "./state/burn-s
 import { recordTrendSample, readTrendRatePerMin } from "./state/trend-samples.js";
 import { getGitStatusCached } from "./state/git-cache.js";
 import { sweepStaleCaches } from "./state/cache-sweep.js";
+import { countActiveSessions } from "./state/active-sessions.js";
 import { getTotalTokens, getBufferedPercent } from "./stdin.js";
 import { AUTOCOMPACT_BUFFER_PERCENT } from "./constants.js";
 import { resolvePetStatus } from "./state/pet-state.js";
@@ -261,6 +262,7 @@ export async function main(overrides: Partial<MainDeps> = {}): Promise<void> {
       effortLevel: config.display.showEffort ? readEffortLevel(stdin) : null,
       compactEtaMin,
       fiveHourExhaustMin,
+      activeSessions: usageData ? countActiveSessions(deps.now()) : 0,
       pet,
     };
 
