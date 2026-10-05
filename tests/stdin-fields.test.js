@@ -553,3 +553,12 @@ test('renderUsageLine drops the session count when the quota is hidden', () => {
   ctx.usageData = getUsageFromStdin(stdin);
   assert.equal(renderUsageLine(ctx), null);
 });
+
+test('renderUsageLine applies a separate threshold to each quota window', () => {
+  const stdin = { rate_limits: { five_hour: { used_percentage: 41 }, seven_day: { used_percentage: 21 } } };
+  const ctx = renderCtx(stdin, { usageThreshold: 50, sevenDayThreshold: 0 });
+  ctx.usageData = getUsageFromStdin(stdin);
+  const line = strip(renderUsageLine(ctx));
+  assert.ok(line.startsWith('[wk]') && line.includes('21%'), line);
+  assert.ok(!line.includes('[5h]'), line);
+});

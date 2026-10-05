@@ -54,53 +54,20 @@ function renderQuotaWindows(ctx: RenderContext): string | null {
     return critical(`⚠ Limit reached${resetTime ? ` (resets ${resetTime})` : ""}`, colors);
   }
 
-  const threshold = display?.usageThreshold ?? 0;
   const fiveHour = ctx.usageData.fiveHour;
   const sevenDay = ctx.usageData.sevenDay;
-  if (fiveHour === null && sevenDay === null) return null;
-
-  const effectiveUsage = Math.max(fiveHour ?? 0, sevenDay ?? 0);
-  if (effectiveUsage < threshold) return null;
+  // Each window has its own bar: 5h shows from usageThreshold, weekly from sevenDayThreshold.
+  const showFiveHour = fiveHour !== null && fiveHour >= (display?.usageThreshold ?? 0);
+  // Without a 5h window the weekly one is the only quota signal, so it always shows.
+  const showSevenDay = sevenDay !== null && (fiveHour === null || sevenDay >= (display?.sevenDayThreshold ?? 80));
 
   const usageBarEnabled = display?.usageBarEnabled ?? true;
-  const sevenDayThreshold = display?.sevenDayThreshold ?? 80;
   const barWidth = Math.min(getAdaptiveBarWidth(ctx.terminalWidth), 8);
+  const windowPart = (label: string, percent: number | null, resetAt: Date | null): string =>
+    formatUsageWindowPart({ label, percent, resetAt, colors, usageBarEnabled, barWidth, forceLabel: true });
 
-  if (fiveHour === null && sevenDay !== null) {
-    const weeklyOnlyPart = formatUsageWindowPart({
-      label: '[wk]',
-      percent: sevenDay,
-      resetAt: ctx.usageData.sevenDayResetAt,
-      colors,
-      usageBarEnabled,
-      barWidth,
-      forceLabel: true,
-    });
-    return weeklyOnlyPart;
-  }
-
-  const fiveHourPart = formatUsageWindowPart({
-    label: "[5h]",
-    percent: fiveHour,
-    resetAt: ctx.usageData.fiveHourResetAt,
-    colors,
-    usageBarEnabled,
-    barWidth,
-    forceLabel: true,
-  });
-
-  if (sevenDay !== null && sevenDay >= sevenDayThreshold) {
-    const sevenDayPart = formatUsageWindowPart({
-      label: '[wk]',
-      percent: sevenDay,
-      resetAt: ctx.usageData.sevenDayResetAt,
-      colors,
-      usageBarEnabled,
-      barWidth,
-      forceLabel: true,
-    });
-    return `${fiveHourPart} │ ${sevenDayPart}`;
-  }
-
-  return fiveHourPart;
+  const parts: string[] = [];
+  if (showFiveHour) parts.push(windowPart("[5h]", fiveHour, ctx.usageData.fiveHourResetAt));
+  if (showSevenDay) parts.push(windowPart("[wk]", sevenDay, ctx.usageData.sevenDayResetAt));
+  return parts.length > 0 ? parts.join(" \u2502 ") : null;
 }
