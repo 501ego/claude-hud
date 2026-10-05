@@ -1,6 +1,10 @@
 import * as fs from 'node:fs';
 import * as tty from 'node:tty';
 export const UNKNOWN_TERMINAL_WIDTH = 100;
+/** Columns kept free for Claude Code's status line indentation. */
+const STATUSLINE_GUTTER = 4;
+/** Below this the gutter would cost more than the truncation it prevents. */
+const GUTTER_MIN_WIDTH = 40;
 function validCols(value) {
     return typeof value === 'number' && Number.isFinite(value) && value > 0
         ? Math.floor(value)
@@ -56,6 +60,10 @@ export function getWidthCandidates() {
  * fresh. Neither source is reliable alone, so take the MINIMUM of the
  * available ones: overflowing the real width hides content behind Claude
  * Code's ellipsis truncation, while undershooting merely leaves a gap.
+ *
+ * Those widths are the whole terminal, but Claude Code indents the status
+ * line inside it, so a gutter is kept free to stop the last segment from
+ * being cut with an ellipsis.
  */
 export function getTerminalWidth() {
     const c = getWidthCandidates();
@@ -64,7 +72,8 @@ export function getTerminalWidth() {
     }
     const pool = [c.env, c.controlling, c.stderr].filter((v) => v !== null);
     if (pool.length > 0) {
-        return Math.min(...pool);
+        const width = Math.min(...pool);
+        return width >= GUTTER_MIN_WIDTH ? width - STATUSLINE_GUTTER : width;
     }
     return UNKNOWN_TERMINAL_WIDTH;
 }

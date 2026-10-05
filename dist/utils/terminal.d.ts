@@ -16,6 +16,10 @@ export declare function getWidthCandidates(): WidthCandidates;
  * fresh. Neither source is reliable alone, so take the MINIMUM of the
  * available ones: overflowing the real width hides content behind Claude
  * Code's ellipsis truncation, while undershooting merely leaves a gap.
+ *
+ * Those widths are the whole terminal, but Claude Code indents the status
+ * line inside it, so a gutter is kept free to stop the last segment from
+ * being cut with an ellipsis.
  */
 export declare function getTerminalWidth(): number;
 /** Returns a progress bar width scaled to terminal columns. Wide (>=100): 10, Medium (60-99): 6, Narrow (<60): 4. */

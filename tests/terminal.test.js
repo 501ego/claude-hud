@@ -77,3 +77,23 @@ describe('getAdaptiveBarWidth', () => {
     assert.equal(getAdaptiveBarWidth(), 10);
   });
 });
+
+describe('getTerminalWidth statusline gutter', () => {
+  test('keeps a gutter for the status line indent when width comes from COLUMNS', async () => {
+    const { getTerminalWidth } = await import('../dist/utils/terminal.js');
+    const original = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    const originalEnv = process.env.COLUMNS;
+    try {
+      Object.defineProperty(process.stdout, 'columns', { value: undefined, configurable: true });
+      process.env.COLUMNS = '163';
+      assert.ok(getTerminalWidth() <= 159);
+      process.env.COLUMNS = '30';
+      assert.ok(getTerminalWidth() <= 30);
+    } finally {
+      if (original) Object.defineProperty(process.stdout, 'columns', original);
+      else delete process.stdout.columns;
+      if (originalEnv === undefined) delete process.env.COLUMNS;
+      else process.env.COLUMNS = originalEnv;
+    }
+  });
+});
