@@ -7,6 +7,7 @@ import {
   DEFAULT_CONFIG,
   DEFAULT_ELEMENT_ORDER,
 } from '../dist/config.js';
+import { getHomeDir } from '../dist/claude-config-dir.js';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -82,7 +83,8 @@ test('getConfigPath returns correct path', () => {
 
   try {
     const configPath = getConfigPath();
-    const homeDir = os.homedir();
+    // $HOME wins over os.homedir() (tests and isolate-home.mjs set it).
+    const homeDir = getHomeDir();
     assert.equal(configPath, path.join(homeDir, '.claude', 'plugins', 'claude-hud', 'config.json'));
   } finally {
     restoreEnvVar('CLAUDE_CONFIG_DIR', originalConfigDir);

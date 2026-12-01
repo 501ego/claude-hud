@@ -15,8 +15,8 @@
     "build": "tsc && npm run bundle",
     "bundle": "esbuild src/index.ts src/subagent-line.ts --bundle --platform=node --format=esm --target=node18 --outdir=dist/bundle --log-level=warning",
     "dev": "tsc --watch",
-    "test": "npm run build && node --test",
-    "test:coverage": "npm run build && c8 --reporter=text --reporter=lcov node --test",
+    "test": "npm run build && node --import ./tests/isolate-home.mjs --test",
+    "test:coverage": "npm run build && c8 --reporter=text --reporter=lcov node --import ./tests/isolate-home.mjs --test",
     "test:update-snapshots": "UPDATE_SNAPSHOTS=1 npm test",
     "test:stdin": "npm run build && echo '{\"model\":{\"display_name\":\"Opus\"},\"context_window\":{\"current_usage\":{\"input_tokens\":45000},\"context_window_size\":200000},\"transcript_path\":\"/tmp/test.jsonl\"}' | node dist/index.js"
   },
