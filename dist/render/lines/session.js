@@ -12,6 +12,18 @@ function formatSpendRate(cost, durationMs) {
         return '';
     return `$${Math.round(cost / (durationMs / MS_PER_HOUR))}/h`;
 }
+/** "$3.21 · $8/h": the stdin session cost, with the spend rate once the session is long enough. */
+function formatReportedCost(cost, ctx, colors) {
+    const rate = formatSpendRate(cost, ctx.stdin?.cost?.total_duration_ms);
+    return `$${cost.toFixed(2)}${rate ? label(` · ${rate}`, colors) : ''}`;
+}
+/** Whether the transcript has parsed any Claude tokens to show next to the cost. */
+function hasTranscriptTokens(ctx) {
+    const usage = ctx.transcript.modelUsage;
+    if (!usage)
+        return false;
+    return Object.entries(usage).some(([id, st]) => /claude/i.test(id) && st.inputTokens + st.outputTokens > 0);
+}
 function formatTokenCount(total) {
     if (total >= 1_000_000)
         return `${(total / 1_000_000).toFixed(1)}M`;
@@ -36,7 +48,14 @@ export function renderSessionStatsLine(ctx) {
         const limitText = `limit in ~${formatMinutes(ctx.fiveHourExhaustMin)}`;
         parts.push(ctx.fiveHourExhaustMin <= LIMIT_CRITICAL_MIN ? critical(limitText, colors) : warning(limitText, colors));
     }
-    if (display?.showCost === true && ctx.transcript.modelUsage) {
+    // Claude Code's own session cost wins over the token-based estimate.
+    const reported = display?.showCost === true ? getReportedCost(ctx.stdin) : null;
+    const costShownFromStdin = reported !== null && !hasTranscriptTokens(ctx);
+    if (costShownFromStdin) {
+        // No per-model tokens parsed yet: the reported cost alone is still the truth.
+        parts.push(formatReportedCost(reported, ctx, colors));
+    }
+    if (display?.showCost === true && ctx.transcript.modelUsage && !costShownFromStdin) {
         const usage = ctx.transcript.modelUsage;
         const ids = Object.keys(usage).filter(id => /claude/i.test(id));
         // One model is already in the badge; "via" only earns its place with several.
@@ -64,11 +83,8 @@ export function renderSessionStatsLine(ctx) {
             const tokDisplay = display?.showBurnHeat === true && ctx.burnRate != null
                 ? `${burnHeatColor(ctx.burnRate, colors)}${tokStr}${RESET}`
                 : tokStr;
-            // Claude Code's own session cost wins over the token-based estimate.
-            const reported = getReportedCost(ctx.stdin);
-            const rate = reported !== null ? formatSpendRate(reported, ctx.stdin?.cost?.total_duration_ms) : '';
             const costStr = reported !== null
-                ? ` $${reported.toFixed(2)}${rate ? label(` · ${rate}`, colors) : ''}`
+                ? ` ${formatReportedCost(reported, ctx, colors)}`
                 : costKnown ? ` ≈ ${rateUncertain ? '~$' : '$'}${totalCost.toFixed(2)}` : '';
             const sparkPart = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0
                 ? ` ${sparkline(ctx.burnTrend)}`

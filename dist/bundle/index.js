@@ -2220,6 +2220,15 @@ function formatSpendRate(cost, durationMs) {
   if (typeof durationMs !== "number" || durationMs < MIN_RATE_DURATION_MS) return "";
   return `$${Math.round(cost / (durationMs / MS_PER_HOUR))}/h`;
 }
+function formatReportedCost(cost, ctx, colors) {
+  const rate = formatSpendRate(cost, ctx.stdin?.cost?.total_duration_ms);
+  return `$${cost.toFixed(2)}${rate ? label(` \xB7 ${rate}`, colors) : ""}`;
+}
+function hasTranscriptTokens(ctx) {
+  const usage = ctx.transcript.modelUsage;
+  if (!usage) return false;
+  return Object.entries(usage).some(([id, st]) => /claude/i.test(id) && st.inputTokens + st.outputTokens > 0);
+}
 function formatTokenCount(total) {
   if (total >= 1e6) return `${(total / 1e6).toFixed(1)}M`;
   if (total >= 1e3) return `${(total / 1e3).toFixed(1)}k`;
@@ -2240,7 +2249,12 @@ function renderSessionStatsLine(ctx) {
     const limitText = `limit in ~${formatMinutes(ctx.fiveHourExhaustMin)}`;
     parts.push(ctx.fiveHourExhaustMin <= LIMIT_CRITICAL_MIN ? critical(limitText, colors) : warning(limitText, colors));
   }
-  if (display?.showCost === true && ctx.transcript.modelUsage) {
+  const reported = display?.showCost === true ? getReportedCost(ctx.stdin) : null;
+  const costShownFromStdin = reported !== null && !hasTranscriptTokens(ctx);
+  if (costShownFromStdin) {
+    parts.push(formatReportedCost(reported, ctx, colors));
+  }
+  if (display?.showCost === true && ctx.transcript.modelUsage && !costShownFromStdin) {
     const usage = ctx.transcript.modelUsage;
     const ids = Object.keys(usage).filter((id) => /claude/i.test(id));
     const models = [...new Set(ids.map(modelLabel))];
@@ -2264,9 +2278,7 @@ function renderSessionStatsLine(ctx) {
     if (totalTokens > 0) {
       const tokStr = formatTokenCount(totalTokens);
       const tokDisplay = display?.showBurnHeat === true && ctx.burnRate != null ? `${burnHeatColor(ctx.burnRate, colors)}${tokStr}${RESET}` : tokStr;
-      const reported = getReportedCost(ctx.stdin);
-      const rate = reported !== null ? formatSpendRate(reported, ctx.stdin?.cost?.total_duration_ms) : "";
-      const costStr = reported !== null ? ` $${reported.toFixed(2)}${rate ? label(` \xB7 ${rate}`, colors) : ""}` : costKnown ? ` \u2248 ${rateUncertain ? "~$" : "$"}${totalCost.toFixed(2)}` : "";
+      const costStr = reported !== null ? ` ${formatReportedCost(reported, ctx, colors)}` : costKnown ? ` \u2248 ${rateUncertain ? "~$" : "$"}${totalCost.toFixed(2)}` : "";
       const sparkPart = display?.showSparkline === true && ctx.burnTrend != null && ctx.burnTrend.length > 0 ? ` ${sparkline(ctx.burnTrend)}` : "";
       parts.push(costStr ? `${costStr.trimStart()}${sparkPart}` : `${tokDisplay} tok${sparkPart}`);
     }

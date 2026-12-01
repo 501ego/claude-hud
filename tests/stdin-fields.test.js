@@ -205,6 +205,20 @@ test('renderSessionStatsLine shows session name, reported cost and lines changed
   assert.ok(line.includes('+156 -23'), line);
 });
 
+test('renderSessionStatsLine shows the reported cost before the transcript has any tokens', () => {
+  for (const transcript of [
+    { tools: [], agents: [], todos: [] },
+    { tools: [], agents: [], todos: [], modelUsage: {} },
+  ]) {
+    const ctx = renderCtx({ cost: { total_cost_usd: 3.21, total_duration_ms: 30 * 60 * 1000 } }, { showCost: true }, { transcript });
+    const line = strip(renderSessionStatsLine(ctx) ?? '');
+    assert.ok(line.includes('$3.21') && line.includes('$6/h'), line);
+    assert.equal(line.split('$3.21').length, 2, `cost shown once: ${line}`);
+  }
+  const off = renderCtx({ cost: { total_cost_usd: 3.21 } }, { showCost: false }, { transcript: { tools: [], agents: [], todos: [] } });
+  assert.ok(!strip(renderSessionStatsLine(off) ?? '').includes('$3.21'));
+});
+
 test('buildCacheGlyph prefers session prompt_cache stats over the last call', () => {
   const lastCallCold = { cache_read_input_tokens: 0, input_tokens: 1000 };
   assert.equal(buildCacheGlyph({ stdin: { prompt_cache: { warm: true, hit_ratio: 0.91 }, context_window: { current_usage: lastCallCold } } }, true), '');
