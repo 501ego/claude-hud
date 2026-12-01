@@ -23,6 +23,8 @@ export interface GitStatus {
     fileStats?: FileStats;
     lineDiff?: LineDiff;
     branchUrl?: string;
+    /** `git status` timed out: branch only, dirty state unknown. Cached briefly. */
+    partial?: boolean;
 }
 /** Repository identity as Claude Code reports it in stdin `workspace.repo`. */
 export interface RepoIdentity {

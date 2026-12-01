@@ -53,7 +53,7 @@ async function branchOnlyStatus(cwd, remotePromise) {
             return null;
         const baseUrl = await remotePromise;
         const branchUrl = baseUrl && branch !== 'HEAD' ? `${baseUrl}/tree/${branch}` : undefined;
-        return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl };
+        return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl, partial: true };
     }
     catch {
         return null;

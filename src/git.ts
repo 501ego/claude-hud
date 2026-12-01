@@ -35,6 +35,8 @@ export interface GitStatus {
   fileStats?: FileStats;
   lineDiff?: LineDiff;
   branchUrl?: string;
+  /** `git status` timed out: branch only, dirty state unknown. Cached briefly. */
+  partial?: boolean;
 }
 
 /** Repository identity as Claude Code reports it in stdin `workspace.repo`. */
@@ -108,7 +110,7 @@ async function branchOnlyStatus(cwd: string, remotePromise: Promise<string | nul
     if (!branch) return null;
     const baseUrl = await remotePromise;
     const branchUrl = baseUrl && branch !== 'HEAD' ? `${baseUrl}/tree/${branch}` : undefined;
-    return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl };
+    return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl, partial: true };
   } catch {
     return null;
   }

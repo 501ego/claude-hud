@@ -1598,7 +1598,7 @@ function renderGitFilesLine(ctx, terminalWidth = null) {
   if (trackedFiles.length === 0 && untracked === 0) return null;
   if (terminalWidth !== null && terminalWidth < 60) return null;
   const cwd = ctx.stdin.cwd;
-  const mtimeOf = (fullPath) => {
+  const mtimeOf2 = (fullPath) => {
     if (!cwd) return 0;
     try {
       return fs5.statSync(path4.join(cwd, fullPath)).mtimeMs;
@@ -1606,7 +1606,7 @@ function renderGitFilesLine(ctx, terminalWidth = null) {
       return 0;
     }
   };
-  const sorted = trackedFiles.map((file) => ({ file, mtime: mtimeOf(file.fullPath) })).sort((a, b) => b.mtime - a.mtime).map(({ file }) => file);
+  const sorted = trackedFiles.map((file) => ({ file, mtime: mtimeOf2(file.fullPath) })).sort((a, b) => b.mtime - a.mtime).map(({ file }) => file);
   const shown = sorted.slice(0, 6);
   const overflow = sorted.length - shown.length;
   const statParts = [];
@@ -4188,7 +4188,7 @@ async function branchOnlyStatus(cwd, remotePromise) {
     if (!branch) return null;
     const baseUrl = await remotePromise;
     const branchUrl = baseUrl && branch !== "HEAD" ? `${baseUrl}/tree/${branch}` : void 0;
-    return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl };
+    return { branch, isDirty: false, ahead: 0, behind: 0, branchUrl, partial: true };
   } catch {
     return null;
   }
@@ -4431,20 +4431,51 @@ function readTrendRatePerMin(key, windowMs) {
 }
 
 // src/state/git-cache.ts
-import { readFileSync as readFileSync7, writeFileSync as writeFileSync6, mkdirSync as mkdirSync6 } from "node:fs";
+import { readFileSync as readFileSync7, writeFileSync as writeFileSync6, mkdirSync as mkdirSync6, statSync as statSync5 } from "node:fs";
 import * as path9 from "node:path";
 import { createHash as createHash6 } from "node:crypto";
-var TTL_MS = 5e3;
+var TTL_MS = 3e4;
+var PARTIAL_TTL_MS = 5e3;
 function getGitCachePath(cwd) {
   const hash = createHash6("sha256").update(path9.resolve(cwd)).digest("hex");
   return path9.join(getHudPluginDir(getHomeDir()), "git-cache", `${hash}.json`);
 }
-async function getGitStatusCached(cwd, fetcher) {
+function mtimeOf(file) {
+  try {
+    return statSync5(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+function findGitDir(cwd) {
+  let dir = path9.resolve(cwd);
+  for (; ; ) {
+    const dotGit = path9.join(dir, ".git");
+    try {
+      if (!statSync5(dotGit).isFile()) return dotGit;
+      const match = /^gitdir:\s*(.+)$/m.exec(readFileSync7(dotGit, "utf8"));
+      return match ? path9.resolve(dir, match[1].trim()) : null;
+    } catch {
+    }
+    const parent = path9.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+function gitStamp(cwd) {
+  const gitDir = findGitDir(cwd);
+  if (!gitDir) return null;
+  return `${mtimeOf(path9.join(gitDir, "index"))}:${mtimeOf(path9.join(gitDir, "logs", "HEAD"))}`;
+}
+async function getGitStatusCached(cwd, fetcher, now = Date.now) {
   if (!cwd) return null;
+  const stamp = gitStamp(cwd);
+  if (stamp === null) return null;
   const cachePath = getGitCachePath(cwd);
   try {
     const raw = JSON.parse(readFileSync7(cachePath, "utf8"));
-    if (typeof raw.cachedAt === "number" && Date.now() - raw.cachedAt < TTL_MS) {
+    const ttl = raw.status?.partial ? PARTIAL_TTL_MS : TTL_MS;
+    if (typeof raw.cachedAt === "number" && now() - raw.cachedAt < ttl && raw.stamp === stamp) {
       return raw.status;
     }
   } catch {
@@ -4452,7 +4483,7 @@ async function getGitStatusCached(cwd, fetcher) {
   const status = await fetcher(cwd);
   try {
     mkdirSync6(path9.dirname(cachePath), { recursive: true });
-    writeFileSync6(cachePath, JSON.stringify({ cachedAt: Date.now(), status }), "utf8");
+    writeFileSync6(cachePath, JSON.stringify({ cachedAt: now(), stamp, status }), "utf8");
   } catch {
   }
   return status;

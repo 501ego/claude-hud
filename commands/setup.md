@@ -265,7 +265,7 @@ PYEOF
 
 Replace `GENERATED_COMMAND_PLACEHOLDER` with the actual command string (use raw string `r'...'` or escape carefully). This guarantees valid JSON regardless of what the command contains.
 
-**`refreshInterval: 1` is required**: it makes Claude Code re-run the statusline every second so the HUD pet animates while idle (patrol, blinking). Without it the statusline only refreshes on session events.
+**`refreshInterval: 1` is for the pet only**: it makes Claude Code re-run the statusline every second so the HUD pet animates while idle (patrol, blinking). That is one Node process per second per session, so Step 4.5 lowers it to `15` when the user disables the pet: the timer then only moves the clocks (session duration, a long-running tool, the cache-expiry warning), and Claude Code already re-runs the statusline on every message, after `/compact`, when a rate-limit window resets and when the prompt cache expires.
 
 
 After successfully writing the config, tell the user:
@@ -325,6 +325,8 @@ Use AskUserQuestion:
   - "Disable the pet"
 
 Write the choice into `plugins/claude-hud/config.json` (merge, same as Step 4): `pet.style: "claude"` for Clawd, `pet.enabled: false` to disable, nothing for the default cat.
+
+When the pet is disabled, also set `statusLine.refreshInterval` to `15` in `settings.json`, with the same Python merge as Step 3 (change only that key). Without the pet the 1-second timer costs a Node process per second per session and animates nothing.
 
 **Petting**: inside Claude Code the user can run `/claude-hud:pet` (ships with the plugin, no install needed) — the pet reacts with a kawaii face.
 
