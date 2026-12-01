@@ -69,7 +69,8 @@ export function renderProjectLine(ctx: RenderContext): string | null {
     if (display?.showEffort === true && ctx.effortLevel) {
       badge += ` ${dim(ctx.effortLevel)}`;
     }
-    parts.push(badge);
+    const modifiers = formatModelModifiers(ctx);
+    parts.push(modifiers ? `${badge} ${modifiers}` : badge);
   }
 
   if (ctx.extraLabel) {
@@ -86,6 +87,20 @@ export function renderProjectLine(ctx: RenderContext): string | null {
   }
 
   return parts.join(' \u2502 ');
+}
+
+/**
+ * Session modes that change how the model runs, shown only when they depart
+ * from the default: fast mode on, extended thinking off, a `--agent` persona.
+ */
+export function formatModelModifiers(ctx: RenderContext): string {
+  const colors = ctx.config?.colors;
+  const mods: string[] = [];
+  if (ctx.stdin.fast_mode === true) mods.push(warningColor('fast', colors));
+  if (ctx.stdin.thinking?.enabled === false) mods.push(dim('no-think'));
+  const agent = ctx.stdin.agent?.name?.trim();
+  if (agent) mods.push(label(`@${agent}`, colors));
+  return mods.join(' ');
 }
 
 const PR_REVIEW_GLYPHS: Record<string, string> = {

@@ -61,6 +61,8 @@ export interface StdinData {
     expires_at?: number | null;
   } | null;
   agent?: { name?: string };
+  fast_mode?: boolean;
+  thinking?: { enabled?: boolean };
   pr?: { number?: number; url?: string; review_state?: string; kind?: string };
   worktree?: { name?: string; branch?: string };
 }

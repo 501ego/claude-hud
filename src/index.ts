@@ -198,6 +198,7 @@ export async function main(overrides: Partial<MainDeps> = {}): Promise<void> {
     const sessionDuration = formatSessionDuration(
       transcript.sessionStart,
       deps.now,
+      stdin.cost?.total_duration_ms,
     );
     const memoryUsage =
       config.display.showMemoryUsage && config.lineLayout === "expanded"
@@ -276,15 +277,25 @@ export async function main(overrides: Partial<MainDeps> = {}): Promise<void> {
   }
 }
 
+/**
+ * Session wall time. Claude Code's `cost.total_duration_ms` wins: it accumulates
+ * across resumes and skips the time the session was closed, which the
+ * transcript's first timestamp cannot tell apart.
+ */
 export function formatSessionDuration(
   sessionStart?: Date,
   now: () => number = () => Date.now(),
+  reportedMs?: number | null,
 ): string {
-  if (!sessionStart) {
+  let ms: number;
+  if (typeof reportedMs === "number" && Number.isFinite(reportedMs) && reportedMs >= 0) {
+    ms = reportedMs;
+  } else if (sessionStart) {
+    ms = now() - sessionStart.getTime();
+  } else {
     return "";
   }
 
-  const ms = now() - sessionStart.getTime();
   const mins = Math.floor(ms / 60000);
 
   if (mins < 1) return "<1m";

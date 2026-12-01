@@ -18,5 +18,10 @@ export type MainDeps = {
     log: (...args: unknown[]) => void;
 };
 export declare function main(overrides?: Partial<MainDeps>): Promise<void>;
-export declare function formatSessionDuration(sessionStart?: Date, now?: () => number): string;
+/**
+ * Session wall time. Claude Code's `cost.total_duration_ms` wins: it accumulates
+ * across resumes and skips the time the session was closed, which the
+ * transcript's first timestamp cannot tell apart.
+ */
+export declare function formatSessionDuration(sessionStart?: Date, now?: () => number, reportedMs?: number | null): string;
 //# sourceMappingURL=index.d.ts.map

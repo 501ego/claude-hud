@@ -169,7 +169,7 @@ export async function main(overrides = {}) {
         if (config.display.showUsage !== false) {
             usageData = deps.getUsageFromStdin(stdin);
         }
-        const sessionDuration = formatSessionDuration(transcript.sessionStart, deps.now);
+        const sessionDuration = formatSessionDuration(transcript.sessionStart, deps.now, stdin.cost?.total_duration_ms);
         const memoryUsage = config.display.showMemoryUsage && config.lineLayout === "expanded"
             ? await deps.getMemoryUsage()
             : null;
@@ -236,11 +236,22 @@ export async function main(overrides = {}) {
         deps.log("[claude-hud] Error:", error instanceof Error ? error.message : "Unknown error");
     }
 }
-export function formatSessionDuration(sessionStart, now = () => Date.now()) {
-    if (!sessionStart) {
+/**
+ * Session wall time. Claude Code's `cost.total_duration_ms` wins: it accumulates
+ * across resumes and skips the time the session was closed, which the
+ * transcript's first timestamp cannot tell apart.
+ */
+export function formatSessionDuration(sessionStart, now = () => Date.now(), reportedMs) {
+    let ms;
+    if (typeof reportedMs === "number" && Number.isFinite(reportedMs) && reportedMs >= 0) {
+        ms = reportedMs;
+    }
+    else if (sessionStart) {
+        ms = now() - sessionStart.getTime();
+    }
+    else {
         return "";
     }
-    const ms = now() - sessionStart.getTime();
     const mins = Math.floor(ms / 60000);
     if (mins < 1)
         return "<1m";

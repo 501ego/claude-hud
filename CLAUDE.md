@@ -46,7 +46,11 @@ Git status disk-cached 5s TTL (state/git-cache.ts) — avoid 4 git subprocess pe
 - `context_window.current_usage` - Token counts
 - `context_window.context_window_size` - Max context
 - `transcript_path` - Path to session transcript
-- `rate_limits.five_hour` / `rate_limits.seven_day` - `used_percentage` + `resets_at`
+- `rate_limits.five_hour` / `rate_limits.seven_day` - `used_percentage` + `resets_at`; `rate_limits.spend_limit` (gateway)
+- `cost.total_cost_usd` / `total_duration_ms` / `total_lines_*` - session cost, run time (wins over transcript start: survives resumes), lines changed
+- `effort.level`, `output_style.name`, `session_name`, `prompt_cache`, `pr`, `worktree` / `workspace.git_worktree`, `workspace.repo`
+- `fast_mode`, `thinking.enabled`, `agent.name` - model modifiers beside the badge, shown only off-default (`fast`, `no-think`, `@agent`)
+- Reference: https://code.claude.com/docs/en/statusline
 
 **From transcript JSONL parsing**:
 - `tool_use` blocks → tool name, input, start time

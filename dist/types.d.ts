@@ -70,6 +70,10 @@ export interface StdinData {
     agent?: {
         name?: string;
     };
+    fast_mode?: boolean;
+    thinking?: {
+        enabled?: boolean;
+    };
     pr?: {
         number?: number;
         url?: string;

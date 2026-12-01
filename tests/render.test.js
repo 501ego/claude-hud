@@ -456,6 +456,25 @@ test('renderProjectLine applies modelOverride as custom name', () => {
   assert.ok(!line.includes('Claude Opus'));
 });
 
+test('renderProjectLine shows fast mode, thinking off and the --agent name beside the model', () => {
+  const ctx = baseContext();
+  ctx.stdin.fast_mode = true;
+  ctx.stdin.thinking = { enabled: false };
+  ctx.stdin.agent = { name: 'security-reviewer' };
+  const line = stripAnsi(renderProjectLine(ctx) ?? '');
+  assert.ok(line.includes('[Opus] fast no-think @security-reviewer'), line);
+  const compact = stripAnsi(renderSessionLine(ctx));
+  assert.ok(compact.includes('[Opus] fast no-think @security-reviewer'), compact);
+});
+
+test('renderProjectLine hides model modifiers in the default session state', () => {
+  const ctx = baseContext();
+  ctx.stdin.fast_mode = false;
+  ctx.stdin.thinking = { enabled: true };
+  const line = stripAnsi(renderProjectLine(ctx) ?? '');
+  assert.ok(!line.includes('fast') && !line.includes('no-think') && !line.includes('@'), line);
+});
+
 test('renderProjectLine modelOverride takes precedence over modelFormat', () => {
   const ctx = baseContext();
   ctx.stdin.model = { display_name: 'Claude Opus 4.5 (1M context)' };

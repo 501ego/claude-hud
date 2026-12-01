@@ -5,6 +5,7 @@ import { getAdaptiveBarWidth } from '../utils/terminal.js';
 import { estimateCost, isRateKnown, getReportedCost } from '../pricing.js';
 import { formatTokens, formatContextValue, formatResetTime, formatUsagePercent, formatUsageWindowPart } from './format.js';
 import { AUTOCOMPACT_BUFFER_PERCENT } from '../constants.js';
+import { formatModelModifiers } from './lines/project.js';
 const DEBUG = process.env.DEBUG?.includes('claude-hud') || process.env.DEBUG === '*';
 export function buildCacheGlyph(ctx, enabled) {
     if (!enabled)
@@ -64,12 +65,14 @@ export function renderSessionLine(ctx) {
     const providerLabel = getProviderLabel(ctx.stdin);
     const modelQualifier = providerLabel ?? undefined;
     const modelDisplay = modelQualifier ? `${model} | ${modelQualifier}` : model;
+    const modifiers = formatModelModifiers(ctx);
+    const modelBadge = `${modelColor(`[${modelDisplay}]`, colors)}${modifiers ? ` ${modifiers}` : ''}`;
     const showBar = display?.showContextBar !== false && percent >= (display?.contextBarFrom ?? 0);
     if (display?.showModel !== false && showBar) {
-        parts.push(`${modelColor(`[${modelDisplay}]`, colors)} ${bar} ${contextValueDisplay}`);
+        parts.push(`${modelBadge} ${bar} ${contextValueDisplay}`);
     }
     else if (display?.showModel !== false) {
-        parts.push(`${modelColor(`[${modelDisplay}]`, colors)} ${contextValueDisplay}`);
+        parts.push(`${modelBadge} ${contextValueDisplay}`);
     }
     else if (showBar) {
         parts.push(`${bar} ${contextValueDisplay}`);

@@ -44,6 +44,18 @@ test("formatSessionDuration formats hour durations", () => {
   );
 });
 
+test("formatSessionDuration prefers Claude Code's reported duration over the transcript start", () => {
+  // Transcript says 10h ago (session resumed later); Claude Code reports 25 min of run time.
+  assert.equal(
+    formatSessionDuration(new Date(0), () => 10 * 60 * 60 * 1000, 25 * 60 * 1000),
+    "25m",
+  );
+  assert.equal(formatSessionDuration(undefined, () => 0, 90 * 60 * 1000), "1h30m");
+  // Invalid reported values fall back to the transcript start.
+  assert.equal(formatSessionDuration(new Date(0), () => 5 * 60 * 1000, null), "5m");
+  assert.equal(formatSessionDuration(new Date(0), () => 5 * 60 * 1000, -1), "5m");
+});
+
 test("formatSessionDuration uses Date.now by default", () => {
   const originalNow = Date.now;
   Date.now = () => 60000;
