@@ -62,8 +62,6 @@ npm run test:update-snapshots
 - `npm run build`
 - `npm test`
 
-The provided GitHub Actions workflow runs `npm run test:coverage` on Node 18 and 20.
-
 These steps should be required in PR checks to ensure new changes do not regress existing behavior.
 
 ## Contributing Expectations

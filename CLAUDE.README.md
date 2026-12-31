@@ -103,7 +103,7 @@ Technical documentation for agents who need to understand, modify, or debug Clau
 <requirements>
   <runtime>Node.js 18+ or Bun</runtime>
   <claude_code>v1.0.80 or later</claude_code>
-  <build>TypeScript 5, ES2022 target, NodeNext modules</build>
+  <build>TypeScript 6, ES2022 target, NodeNext modules</build>
 </requirements>
 
 <architecture>
@@ -238,7 +238,7 @@ Technical documentation for agents who need to understand, modify, or debug Clau
     {
       "name": "claude-hud",
       "description": "Real-time statusline HUD for Claude Code",
-      "version": "0.0.17",
+      "version": "x.y.z",
       "author": { "name": "Diego", "url": "https://github.com/501ego" }
     }
   </manifest_content>

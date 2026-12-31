@@ -10,7 +10,7 @@ This project is maintained on a best-effort basis.
 
 ## How to Get Help
 
-- Open a GitHub issue for bugs or feature requests
-- For security issues, see `SECURITY.md`
+- Open a pull request with a fix or proposal
+- For anything else, including security issues, contact the maintainer listed in `package.json`
 
 We cannot guarantee response times, but we will triage issues as time allows.

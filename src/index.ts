@@ -163,7 +163,6 @@ export async function main(overrides: Partial<MainDeps> = {}): Promise<void> {
     const stdin = await deps.readStdin();
 
     if (!stdin) {
-      const config = await deps.loadConfig();
       const isMacOS = process.platform === "darwin";
       deps.log("[claude-hud] Initializing...");
       if (isMacOS) {

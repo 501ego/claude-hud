@@ -109,32 +109,38 @@ Or edit `~/.claude/plugins/claude-hud/config.json` directly.
 |--------|------|---------|-------------|
 | `lineLayout` | `expanded` \| `compact` | `expanded` | Layout mode |
 | `terminalWidth` | number | auto-detect | Override terminal width |
-| `pathLevels` | 1-3 | 1 | Directory levels in project path |
+| `pathLevels` | 1-3 | 2 | Directory levels in project path |
 | `elementOrder` | string[] | see below | Element display order |
 | `gitStatus.enabled` | boolean | true | Show git branch |
 | `gitStatus.showDirty` | boolean | true | Show `*` for uncommitted changes |
-| `gitStatus.showAheadBehind` | boolean | false | Show `↑N ↓N` |
+| `gitStatus.showAheadBehind` | boolean | true | Show `↑N ↓N` |
 | `gitStatus.pushWarningThreshold` | number | 0 | Warn color at N unpushed commits |
 | `gitStatus.pushCriticalThreshold` | number | 0 | Critical color at N unpushed commits |
 | `gitStatus.showFileStats` | boolean | false | Show `!M +A ✘D ?U` |
+| `gitStatus.compact` | boolean | false | Show the branch as `main*` instead of `git:(main*)` |
 | `display.showModel` | boolean | true | Show model badge `[Opus]` |
 | `display.showContextBar` | boolean | true | Show context bar |
 | `display.contextValue` | `percent` \| `tokens` \| `remaining` \| `both` | `percent` | Context format |
 | `display.showUsage` | boolean | true | Show subscriber usage limits |
 | `display.usageBarEnabled` | boolean | true | Usage as visual bar |
+| `display.usageThreshold` | 0-100 | 0 | Show 5-hour usage in full when >= threshold |
 | `display.sevenDayThreshold` | 0-100 | 80 | Show 7-day usage when >= threshold |
 | `display.showTokenBreakdown` | boolean | true | Token details at high context (85%+) |
 | `display.showCost` | boolean | true | Show session cost (inline on project line; estimate includes cache-write tokens) |
-| `display.showTools` | boolean | false | Tools activity line |
-| `display.showAgents` | boolean | false | Agents activity line |
-| `display.showTodos` | boolean | false | Todos progress line |
+| `display.showTools` | boolean | true | Tools activity line |
+| `display.showAgents` | boolean | true | Agents activity line |
+| `display.showTodos` | boolean | true | Todos progress line |
 | `display.showMemoryUsage` | boolean | false | System RAM usage (expanded only) |
-| `display.showConfigCounts` | boolean | false | CLAUDE.md, rules, MCPs, hooks counts |
+| `display.showConfigCounts` | boolean | true | CLAUDE.md, rules, MCPs, hooks counts |
 | `display.showDuration` | boolean | false | Session duration |
+| `display.showSessionName` | boolean | false | Session name on the session line |
+| `display.showLinesChanged` | boolean | false | Lines added/removed this session |
+| `display.showPr` | boolean | false | Open PR / MR badge next to the branch |
+| `display.contextBarFrom` | number | 0 | Context percent from which the bar is drawn |
 | `display.modelFormat` | `full` \| `compact` \| `short` | `full` | Model name format |
 | `colors.*` | color value | see defaults | Named, 256-index, or `#rrggbb` |
 
-**Default element order:** `["project","context","usage","tools","agents","todos","environment"]`
+**Default element order:** `["project","context","usage","session","memory","environment","tools","agents","todos"]`
 
 **Color keys:** `model`, `project`, `git`, `gitBranch`, `context`, `usage`, `warning`, `usageWarning`, `critical`, `label`, `tools`, `custom`
 
