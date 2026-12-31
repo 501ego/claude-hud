@@ -448,3 +448,16 @@ test('render keeps context and usage as separate lines when a narrow terminal ca
   assert.ok(lines.every(line => displayWidth(line) <= 24), 'all lines should still fit terminal width');
 });
 
+test('render does not wrap at a separator that is part of a linked name', () => {
+  const ctx = baseContext();
+  ctx.config.lineLayout = 'expanded';
+  const name = 'feature | part two of the name';
+  ctx.extraLabel = `\x1b]8;;https://x.test\x1b\\${name}\x1b]8;;\x1b\\`;
+
+  let lines = [];
+  withTerminal(36, () => {
+    lines = captureRender(ctx);
+  });
+
+  assert.equal(countContaining(lines, name), 1, 'the link should stay whole on one line');
+});

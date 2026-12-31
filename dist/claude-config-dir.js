@@ -30,8 +30,10 @@ export function getClaudeConfigDir(homeDir) {
     }
     return path.resolve(expandHomeDirPrefix(envConfigDir, homeDir));
 }
+/** Claude Code's state file: `~/.claude.json`, or inside CLAUDE_CONFIG_DIR when that is set. */
 export function getClaudeConfigJsonPath(homeDir) {
-    return `${getClaudeConfigDir(homeDir)}.json`;
+    const baseDir = process.env.CLAUDE_CONFIG_DIR?.trim() ? getClaudeConfigDir(homeDir) : homeDir;
+    return path.join(baseDir, '.claude.json');
 }
 export function getHudPluginDir(homeDir) {
     return path.join(getClaudeConfigDir(homeDir), 'plugins', 'claude-hud');

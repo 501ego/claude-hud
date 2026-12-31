@@ -1,6 +1,7 @@
 import type { StdinData, UsageData, SpendLimitData } from './types.js';
 import type { ModelFormatMode } from './config.js';
 import { AUTOCOMPACT_BUFFER_PERCENT } from './constants.js';
+import { sanitizeJson } from './utils/sanitize.js';
 
 type StdinStream = Pick<NodeJS.ReadStream, 'setEncoding' | 'on' | 'off' | 'pause'> &
   Partial<Pick<NodeJS.ReadStream, 'destroy'>> & {
@@ -16,6 +17,8 @@ type ReadStdinOptions = {
 const DEFAULT_FIRST_BYTE_TIMEOUT_MS = 250;
 const DEFAULT_IDLE_TIMEOUT_MS = 30;
 const DEFAULT_MAX_STDIN_BYTES = 256 * 1024;
+/** Opened as paths, so they stay byte-exact; renderers clean what they print of them. */
+const PATH_KEYS = new Set(['cwd', 'transcript_path', 'current_dir', 'project_dir']);
 
 export async function readStdin(
   stream: StdinStream = process.stdin,
@@ -74,7 +77,7 @@ export async function readStdin(
       }
 
       try {
-        return JSON.parse(trimmed) as StdinData;
+        return sanitizeJson(JSON.parse(trimmed) as StdinData, PATH_KEYS);
       } catch {
         return undefined;
       }

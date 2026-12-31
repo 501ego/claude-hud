@@ -33,7 +33,7 @@ export interface RepoIdentity {
     name?: string;
 }
 export interface GitStatusOptions {
-    /** Run `git diff --numstat HEAD` for line diffs. Only needed when file stats are shown. */
+    /** Run `git diff-index --numstat HEAD` for line diffs. Only needed when file stats are shown. */
     numstat?: boolean;
     /** When present, the branch URL is built from it and `git remote` is not spawned. */
     repo?: RepoIdentity | null;

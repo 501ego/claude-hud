@@ -3,6 +3,7 @@ import * as path from 'path';
 import { createHash } from 'node:crypto';
 import { createDebug } from './debug.js';
 import { getClaudeConfigDir, getClaudeConfigJsonPath, getHudPluginDir, getHomeDir } from './claude-config-dir.js';
+import { sanitizeText } from './utils/sanitize.js';
 const debug = createDebug('config');
 function getMcpServerNames(filePath) {
     if (!fs.existsSync(filePath))
@@ -77,7 +78,7 @@ function readStringSetting(filePath, key) {
         const content = fs.readFileSync(filePath, 'utf8');
         const config = JSON.parse(content);
         if (typeof config[key] === 'string') {
-            const value = config[key].trim();
+            const value = sanitizeText(config[key]).trim();
             return value.length > 0 ? value : undefined;
         }
     }
@@ -86,26 +87,50 @@ function readStringSetting(filePath, key) {
     }
     return undefined;
 }
-function countRulesInDir(rulesDir) {
-    if (!fs.existsSync(rulesDir))
-        return 0;
-    let count = 0;
-    try {
-        const entries = fs.readdirSync(rulesDir, { withFileTypes: true });
+/**
+ * Count `.md` rules below `rulesDir`, following symlinks as Claude Code does.
+ * Each real directory is visited once, so a link back to a parent cannot loop.
+ */
+function scanRules(rulesDir) {
+    const scan = { count: 0, sentinels: [] };
+    const visited = new Set();
+    const visit = (dir) => {
+        let entries;
+        try {
+            const realDir = fs.realpathSync(dir);
+            if (visited.has(realDir))
+                return;
+            visited.add(realDir);
+            scan.sentinels.push(dir);
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        }
+        catch (error) {
+            debug(`Failed to read rules from ${dir}:`, error);
+            return;
+        }
         for (const entry of entries) {
-            const fullPath = path.join(rulesDir, entry.name);
-            if (entry.isDirectory()) {
-                count += countRulesInDir(fullPath);
+            const fullPath = path.join(dir, entry.name);
+            let target = entry;
+            if (entry.isSymbolicLink()) {
+                try {
+                    target = fs.statSync(fullPath);
+                }
+                catch {
+                    scan.sentinels.push(fullPath);
+                    continue;
+                }
             }
-            else if (entry.isFile() && entry.name.endsWith('.md')) {
-                count++;
+            if (target.isDirectory()) {
+                visit(fullPath);
+            }
+            else if (target.isFile() && entry.name.endsWith('.md')) {
+                scan.count++;
             }
         }
-    }
-    catch (error) {
-        debug(`Failed to read rules from ${rulesDir}:`, error);
-    }
-    return count;
+    };
+    if (fs.existsSync(rulesDir))
+        visit(rulesDir);
+    return scan;
 }
 function normalizePathForComparison(inputPath) {
     let normalized = path.normalize(path.resolve(inputPath));
@@ -133,7 +158,8 @@ function pathsReferToSameLocation(pathA, pathB) {
 }
 // Bump when the counting rules change so entries cached under old rules are not reused.
 // v2: hooks count handlers instead of event keys.
-const CONFIG_CACHE_VERSION = 2;
+// v3: symlinked rules count; state file read from inside CLAUDE_CONFIG_DIR.
+const CONFIG_CACHE_VERSION = 3;
 function getConfigCachePath(cwd, claudeConfigDir, homeDir) {
     const identity = JSON.stringify({ v: CONFIG_CACHE_VERSION, cwd, claudeConfigDir });
     const hash = createHash('sha256').update(identity).digest('hex');
@@ -160,24 +186,6 @@ function buildSentinelPaths(claudeDir, claudeConfigJsonPath, cwd) {
         paths.push(cwd, path.join(cwd, '.claude'), path.join(cwd, '.claude', 'rules'), path.join(cwd, '.mcp.json'), path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json'));
     }
     return paths;
-}
-function collectRuleDirectorySentinels(rulesDir) {
-    if (!fs.existsSync(rulesDir))
-        return [];
-    const sentinels = [rulesDir];
-    try {
-        const entries = fs.readdirSync(rulesDir, { withFileTypes: true });
-        for (const entry of entries) {
-            if (!entry.isDirectory()) {
-                continue;
-            }
-            sentinels.push(...collectRuleDirectorySentinels(path.join(rulesDir, entry.name)));
-        }
-    }
-    catch (error) {
-        debug(`Failed to read rule sentinel paths from ${rulesDir}:`, error);
-    }
-    return sentinels;
 }
 function statSentinels(paths) {
     const result = {};
@@ -261,7 +269,7 @@ function computeConfigCountsFresh(cwd) {
     if (fs.existsSync(path.join(claudeDir, 'CLAUDE.md'))) {
         claudeMdCount++;
     }
-    rulesCount += countRulesInDir(path.join(claudeDir, 'rules'));
+    rulesCount += scanRules(path.join(claudeDir, 'rules')).count;
     const userSettings = path.join(claudeDir, 'settings.json');
     for (const name of getMcpServerNames(userSettings)) {
         userMcpServers.add(name);
@@ -296,7 +304,7 @@ function computeConfigCountsFresh(cwd) {
             claudeMdCount++;
         }
         if (!projectClaudeOverlapsUserScope) {
-            rulesCount += countRulesInDir(path.join(cwd, '.claude', 'rules'));
+            rulesCount += scanRules(path.join(cwd, '.claude', 'rules')).count;
         }
         const mcpJsonServers = getMcpServerNames(path.join(cwd, '.mcp.json'));
         const projectSettings = path.join(cwd, '.claude', 'settings.json');
@@ -339,13 +347,13 @@ export async function countConfigs(cwd) {
         return cached.data;
     }
     const result = computeConfigCountsFresh(cwd);
-    const ruleSentinelPaths = collectRuleDirectorySentinels(path.join(claudeDir, 'rules'));
+    const ruleSentinelPaths = scanRules(path.join(claudeDir, 'rules')).sentinels;
     const projectClaudeDir = normalizedCwd ? path.join(normalizedCwd, '.claude') : null;
     const projectClaudeOverlapsUserScope = projectClaudeDir
         ? pathsReferToSameLocation(projectClaudeDir, claudeDir)
         : false;
     if (normalizedCwd && !projectClaudeOverlapsUserScope) {
-        ruleSentinelPaths.push(...collectRuleDirectorySentinels(path.join(normalizedCwd, '.claude', 'rules')));
+        ruleSentinelPaths.push(...scanRules(path.join(normalizedCwd, '.claude', 'rules')).sentinels);
     }
     const cacheSentinelPaths = Array.from(new Set([...staticSentinelPaths, ...ruleSentinelPaths]));
     const cacheKey = {

@@ -7,6 +7,7 @@ import { estimateCost, isRateKnown, getReportedCost } from '../pricing.js';
 import { formatTokens, formatContextValue, formatResetTime, formatUsagePercent, formatUsageWindowPart } from './format.js';
 import { AUTOCOMPACT_BUFFER_PERCENT } from '../constants.js';
 import { formatModelModifiers } from './lines/project.js';
+import { sanitizeText } from '../utils/sanitize.js';
 
 const DEBUG = process.env.DEBUG?.includes('claude-hud') || process.env.DEBUG === '*';
 
@@ -88,7 +89,7 @@ export function renderSessionLine(ctx: RenderContext): string {
     const segments = ctx.stdin.cwd.split(/[/\\]/).filter(Boolean);
     const pathLevels = ctx.config?.pathLevels ?? 1;
     const projectPath = segments.length > 0 ? segments.slice(-pathLevels).join('/') : '/';
-    projectPart = projectColor(projectPath, colors);
+    projectPart = projectColor(sanitizeText(projectPath), colors);
   }
 
   let gitPart = '';

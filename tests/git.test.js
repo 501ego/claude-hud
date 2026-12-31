@@ -229,3 +229,33 @@ test('getGitStatus builds branchUrl from SSH origin remotes', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('getGitStatus reads line diffs of renamed, non-ASCII and `git add -N` files', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'claude-hud-git-'));
+  const run = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+  try {
+    run('init');
+    run('config', 'user.email', 'test@test.com');
+    run('config', 'user.name', 'Test');
+    await writeFile(path.join(dir, 'ñandú.txt'), 'a\n');
+    await writeFile(path.join(dir, 'old.txt'), '1\n2\n3\n4\n5\n6\n');
+    run('add', '.');
+    run('commit', '-m', 'init');
+    await writeFile(path.join(dir, 'ñandú.txt'), 'a\nb\n');
+    run('mv', 'old.txt', 'new.txt');
+    await writeFile(path.join(dir, 'new.txt'), '1\n2\n3\n4\n5\n6\n7\n');
+    await writeFile(path.join(dir, 'intent.txt'), 'x\ny\n');
+    run('add', '-N', 'intent.txt');
+
+    const status = await getGitStatus(dir);
+    const files = Object.fromEntries(status.fileStats.trackedFiles.map((f) => [f.fullPath, [f.type, f.lineDiff]]));
+    assert.deepEqual(files, {
+      'ñandú.txt': ['modified', { added: 1, deleted: 0 }],
+      'new.txt': ['modified', { added: 1, deleted: 0 }],
+      'intent.txt': ['added', { added: 2, deleted: 0 }],
+    });
+    assert.deepEqual(status.lineDiff, { added: 4, deleted: 0 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

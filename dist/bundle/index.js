@@ -1,10 +1,37 @@
 // src/constants.ts
 var AUTOCOMPACT_BUFFER_PERCENT = 0.165;
 
+// src/utils/sanitize.ts
+var STRING_SEQUENCE = /(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)/g;
+var CSI_SEQUENCE = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
+var SHORT_ESCAPE = /\x1b[ -/]*[0-~]/g;
+var WHITESPACE_CONTROL = /[\t\n\v\f\r\x85\u2028\u2029]+/g;
+var CONTROL = /[\x00-\x1f\x7f-\x9f]/g;
+var BIDI_CONTROL = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+var NEEDS_CLEANING = /[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+function sanitizeText(text) {
+  if (!NEEDS_CLEANING.test(text)) return text;
+  return text.replace(STRING_SEQUENCE, "").replace(CSI_SEQUENCE, "").replace(SHORT_ESCAPE, "").replace(WHITESPACE_CONTROL, " ").replace(CONTROL, "").replace(BIDI_CONTROL, "");
+}
+function sanitizeOptional(value) {
+  return typeof value === "string" ? sanitizeText(value) : void 0;
+}
+function sanitizeJson(value, rawKeys) {
+  if (typeof value === "string") return sanitizeText(value);
+  if (Array.isArray(value)) return value.map((item) => sanitizeJson(item, rawKeys));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, rawKeys.has(key) ? item : sanitizeJson(item, rawKeys)])
+    );
+  }
+  return value;
+}
+
 // src/stdin.ts
 var DEFAULT_FIRST_BYTE_TIMEOUT_MS = 250;
 var DEFAULT_IDLE_TIMEOUT_MS = 30;
 var DEFAULT_MAX_STDIN_BYTES = 256 * 1024;
+var PATH_KEYS = /* @__PURE__ */ new Set(["cwd", "transcript_path", "current_dir", "project_dir"]);
 async function readStdin(stream = process.stdin, options = {}) {
   if (stream.isTTY) {
     return null;
@@ -17,7 +44,7 @@ async function readStdin(stream = process.stdin, options = {}) {
   } catch {
     return null;
   }
-  return await new Promise((resolve8) => {
+  return await new Promise((resolve9) => {
     let raw = "";
     let settled = false;
     let sawData = false;
@@ -44,7 +71,7 @@ async function readStdin(stream = process.stdin, options = {}) {
       }
       settled = true;
       cleanup();
-      resolve8(value);
+      resolve9(value);
     };
     const tryParse = () => {
       const trimmed = raw.trim();
@@ -52,7 +79,7 @@ async function readStdin(stream = process.stdin, options = {}) {
         return null;
       }
       try {
-        return JSON.parse(trimmed);
+        return sanitizeJson(JSON.parse(trimmed), PATH_KEYS);
       } catch {
         return void 0;
       }
@@ -311,19 +338,22 @@ function getClaudeConfigDir(homeDir) {
   return path.resolve(expandHomeDirPrefix(envConfigDir, homeDir));
 }
 function getClaudeConfigJsonPath(homeDir) {
-  return `${getClaudeConfigDir(homeDir)}.json`;
+  const baseDir = process.env.CLAUDE_CONFIG_DIR?.trim() ? getClaudeConfigDir(homeDir) : homeDir;
+  return path.join(baseDir, ".claude.json");
 }
 function getHudPluginDir(homeDir) {
   return path.join(getClaudeConfigDir(homeDir), "plugins", "claude-hud");
 }
 
 // src/transcript.ts
-var CACHE_VERSION = 5;
+var CACHE_VERSION = 6;
 var TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 var NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 var NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
 var MAX_CACHED_TOOLS = 100;
 var MAX_CACHED_AGENTS = 50;
+var MAX_RECENT_RESPONSES = 32;
+var SYNTHETIC_MODEL = "<synthetic>";
 var createReadStreamImpl = fs2.createReadStream;
 function normalizeTokenCount(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -336,11 +366,13 @@ function normalizeSessionTokens(tokens) {
     return void 0;
   }
   const raw = tokens;
+  const cacheCreation1hTokens = normalizeTokenCount(raw.cacheCreation1hTokens);
   return {
     inputTokens: normalizeTokenCount(raw.inputTokens),
     outputTokens: normalizeTokenCount(raw.outputTokens),
     cacheCreationTokens: normalizeTokenCount(raw.cacheCreationTokens),
-    cacheReadTokens: normalizeTokenCount(raw.cacheReadTokens)
+    cacheReadTokens: normalizeTokenCount(raw.cacheReadTokens),
+    ...cacheCreation1hTokens > 0 ? { cacheCreation1hTokens } : {}
   };
 }
 function getTranscriptCachePath(transcriptPath, homeDir) {
@@ -423,7 +455,8 @@ function createParseState() {
       cacheCreationTokens: 0,
       cacheReadTokens: 0
     },
-    modelUsage: {}
+    modelUsage: {},
+    recentUsage: /* @__PURE__ */ new Map()
   };
 }
 function serializeParseState(state) {
@@ -438,7 +471,8 @@ function serializeParseState(state) {
     customTitle: state.customTitle,
     sessionStart: state.sessionStart?.toISOString(),
     sessionTokens: state.sessionTokens,
-    modelUsage: state.modelUsage
+    modelUsage: state.modelUsage,
+    recentUsage: [...state.recentUsage.entries()]
   };
 }
 function deserializeParseState(raw) {
@@ -475,6 +509,9 @@ function deserializeParseState(raw) {
           state.modelUsage[model2] = normalized;
         }
       }
+    }
+    if (Array.isArray(raw.recentUsage)) {
+      state.recentUsage = new Map(raw.recentUsage);
     }
     return state;
   } catch {
@@ -538,55 +575,90 @@ function deriveResult(state) {
   return {
     tools: [...state.toolMap.values()].slice(-20),
     agents: [...state.agentMap.values()].slice(-10),
-    todos: state.latestTodos.map((todo) => ({ ...todo })),
+    todos: state.latestTodos.filter(isLiveTodo).map((todo) => ({ ...todo })),
     sessionStart: state.sessionStart,
     sessionName: state.customTitle ?? state.latestSlug,
     sessionTokens: { ...state.sessionTokens },
     modelUsage: state.modelUsage
   };
 }
-function addUsage(target, inp, out, cacheCreate, cacheRead) {
-  target.inputTokens += inp;
-  target.outputTokens += out;
-  target.cacheCreationTokens += cacheCreate;
-  target.cacheReadTokens += cacheRead;
+function isLiveTodo(todo) {
+  return todo.status !== "deleted";
 }
-function ensureModelUsage(state, modelId) {
-  if (!state.modelUsage[modelId]) {
-    state.modelUsage[modelId] = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
+var USAGE_FIELDS = [
+  "inputTokens",
+  "outputTokens",
+  "cacheCreationTokens",
+  "cacheReadTokens",
+  "cacheCreation1hTokens"
+];
+function emptyUsage() {
+  return { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
+}
+function toSessionUsage(raw) {
+  const oneHour = normalizeTokenCount(raw.cache_creation?.ephemeral_1h_input_tokens);
+  return {
+    inputTokens: normalizeTokenCount(raw.input_tokens),
+    outputTokens: normalizeTokenCount(raw.output_tokens),
+    cacheCreationTokens: normalizeTokenCount(raw.cache_creation_input_tokens),
+    cacheReadTokens: normalizeTokenCount(raw.cache_read_input_tokens),
+    ...oneHour > 0 ? { cacheCreation1hTokens: oneHour } : {}
+  };
+}
+function addUsage(target, usage) {
+  for (const field of USAGE_FIELDS) {
+    const amount = usage[field] ?? 0;
+    if (amount > 0) target[field] = (target[field] ?? 0) + amount;
   }
-  return state.modelUsage[modelId];
+}
+function usageBeyond(usage, counted) {
+  if (!counted) return usage;
+  const extra = emptyUsage();
+  for (const field of USAGE_FIELDS) {
+    const amount = (usage[field] ?? 0) - (counted[field] ?? 0);
+    if (amount > 0) extra[field] = amount;
+  }
+  return extra;
+}
+function countResponseUsage(message, state) {
+  const usage = message.usage;
+  if (!usage || message.model === SYNTHETIC_MODEL) return;
+  const parts = [
+    { model: message.model, usage: toSessionUsage(usage) }
+  ];
+  for (const iter of Array.isArray(usage.iterations) ? usage.iterations : []) {
+    if (iter.type === "advisor_message" && iter.model) {
+      parts.push({ model: iter.model, usage: toSessionUsage(iter) });
+    }
+  }
+  const counted = message.id ? state.recentUsage.get(message.id) ?? [] : [];
+  parts.forEach((part, index) => {
+    const extra = usageBeyond(part.usage, counted[index]);
+    addUsage(state.sessionTokens, extra);
+    if (part.model) {
+      addUsage(state.modelUsage[sanitizeText(part.model)] ??= emptyUsage(), extra);
+    }
+    if (counted[index]) addUsage(counted[index], extra);
+    else counted[index] = part.usage;
+  });
+  if (message.id) {
+    state.recentUsage.delete(message.id);
+    state.recentUsage.set(message.id, counted);
+    if (state.recentUsage.size > MAX_RECENT_RESPONSES) {
+      const oldest = state.recentUsage.keys().next().value;
+      if (oldest !== void 0) state.recentUsage.delete(oldest);
+    }
+  }
 }
 function processLine(line, state) {
   const entry = JSON.parse(line);
   if (entry.type === "custom-title" && typeof entry.customTitle === "string") {
-    state.customTitle = entry.customTitle;
+    state.customTitle = sanitizeText(entry.customTitle);
   } else if (typeof entry.slug === "string") {
-    state.latestSlug = entry.slug;
+    state.latestSlug = sanitizeText(entry.slug);
   }
-  if (entry.type === "assistant" && entry.message?.usage) {
-    const usage = entry.message.usage;
-    const inp = normalizeTokenCount(usage.input_tokens);
-    const out = normalizeTokenCount(usage.output_tokens);
-    const cacheCreate = normalizeTokenCount(usage.cache_creation_input_tokens);
-    const cacheRead = normalizeTokenCount(usage.cache_read_input_tokens);
-    addUsage(state.sessionTokens, inp, out, cacheCreate, cacheRead);
-    const modelId = entry.message.model;
-    if (modelId) {
-      addUsage(ensureModelUsage(state, modelId), inp, out, cacheCreate, cacheRead);
-    }
-    if (Array.isArray(usage.iterations)) {
-      for (const iter of usage.iterations) {
-        if (iter.type === "advisor_message" && iter.model) {
-          const iInp = normalizeTokenCount(iter.input_tokens);
-          const iOut = normalizeTokenCount(iter.output_tokens);
-          const iCreate = normalizeTokenCount(iter.cache_creation_input_tokens);
-          const iRead = normalizeTokenCount(iter.cache_read_input_tokens);
-          addUsage(ensureModelUsage(state, iter.model), iInp, iOut, iCreate, iRead);
-          addUsage(state.sessionTokens, iInp, iOut, iCreate, iRead);
-        }
-      }
-    }
+  if (entry.type === "assistant" && entry.message) {
+    countResponseUsage(entry.message, state);
   }
   if (line.includes("<task-notification>")) {
     applyTaskNotifications(entry, state);
@@ -680,6 +752,7 @@ function processEntry(entry, state) {
   if (!state.sessionStart && entry.timestamp) {
     state.sessionStart = timestamp;
   }
+  if (entry.type && entry.type !== "assistant" && entry.type !== "user") return;
   const content = entry.message?.content;
   if (!content || !Array.isArray(content)) return;
   const { toolMap, agentMap, taskIdToIndex, latestTodos } = state;
@@ -687,7 +760,7 @@ function processEntry(entry, state) {
     if (block.type === "tool_use" && block.id && block.name) {
       const toolEntry = {
         id: block.id,
-        name: block.name,
+        name: sanitizeText(block.name),
         target: extractTarget(block.name, block.input),
         status: "running",
         startTime: timestamp
@@ -696,9 +769,9 @@ function processEntry(entry, state) {
         const input = block.input;
         const agentEntry = {
           id: block.id,
-          type: input?.subagent_type ?? "unknown",
-          model: input?.model ?? void 0,
-          description: input?.description ?? void 0,
+          type: sanitizeOptional(input?.subagent_type) ?? "unknown",
+          model: sanitizeOptional(input?.model),
+          description: sanitizeOptional(input?.description),
           status: "running",
           startTime: timestamp
         };
@@ -717,7 +790,7 @@ function processEntry(entry, state) {
           }
           latestTodos.length = 0;
           taskIdToIndex.clear();
-          latestTodos.push(...input.todos);
+          latestTodos.push(...input.todos.map((todo) => ({ ...todo, content: sanitizeOptional(todo.content) ?? "" })));
           for (let i = 0; i < latestTodos.length; i++) {
             const ids = contentToTaskIds.get(latestTodos[i].content);
             if (ids) {
@@ -732,7 +805,7 @@ function processEntry(entry, state) {
         const input = block.input;
         const subject = typeof input?.subject === "string" ? input.subject : "";
         const description = typeof input?.description === "string" ? input.description : "";
-        const content2 = subject || description || "Untitled task";
+        const content2 = sanitizeText(subject || description) || "Untitled task";
         const status = normalizeTaskStatus(input?.status) ?? "pending";
         latestTodos.push({ content: content2, status });
         const rawTaskId = input?.taskId;
@@ -744,13 +817,13 @@ function processEntry(entry, state) {
         const input = block.input;
         const index = resolveTaskIndex(input?.taskId, taskIdToIndex, latestTodos);
         if (index !== null) {
-          const status = normalizeTaskStatus(input?.status);
+          const status = input?.status === "deleted" ? "deleted" : normalizeTaskStatus(input?.status);
           if (status) {
             latestTodos[index].status = status;
           }
           const subject = typeof input?.subject === "string" ? input.subject : "";
           const description = typeof input?.description === "string" ? input.description : "";
-          const content2 = subject || description;
+          const content2 = sanitizeText(subject || description);
           if (content2) {
             latestTodos[index].content = content2;
           }
@@ -773,7 +846,7 @@ function processEntry(entry, state) {
         }
         const resolvedModel = entry.toolUseResult?.resolvedModel;
         if (typeof resolvedModel === "string" && resolvedModel) {
-          agent.model = resolvedModel;
+          agent.model = sanitizeText(resolvedModel);
         }
       }
     }
@@ -793,14 +866,13 @@ function extractTarget(toolName, input) {
     case "Read":
     case "Write":
     case "Edit":
-      return input.file_path ?? input.path;
+      return sanitizeOptional(input.file_path) ?? sanitizeOptional(input.path);
     case "Glob":
-      return input.pattern;
     case "Grep":
-      return input.pattern;
+      return sanitizeOptional(input.pattern);
     case "Bash": {
-      const cmd = input.command;
-      if (typeof cmd !== "string" || cmd.length === 0) return void 0;
+      const cmd = sanitizeOptional(input.command);
+      if (!cmd) return void 0;
       return cmd.slice(0, 30) + (cmd.length > 30 ? "..." : "");
     }
   }
@@ -1322,25 +1394,33 @@ function getAdaptiveBarWidth(cols) {
 
 // src/pricing.ts
 var PRICING = {
+  "claude-fable-5-2": { inputPerMTok: 8, outputPerMTok: 40, cacheReadPerMTok: 0.2, cacheWritePerMTok: 10 },
+  "claude-mythos-5-2": { inputPerMTok: 8, outputPerMTok: 40, cacheReadPerMTok: 0.2, cacheWritePerMTok: 10 },
   "claude-fable-5-1": { inputPerMTok: 10, outputPerMTok: 50, cacheReadPerMTok: 0.25, cacheWritePerMTok: 12.5 },
   "claude-mythos-5-1": { inputPerMTok: 10, outputPerMTok: 50, cacheReadPerMTok: 0.25, cacheWritePerMTok: 12.5 },
   "claude-fable-5": { inputPerMTok: 10, outputPerMTok: 50, cacheReadPerMTok: 1, cacheWritePerMTok: 12.5 },
+  "claude-opus-5-6": { inputPerMTok: 4, outputPerMTok: 20, cacheReadPerMTok: 0.2, cacheWritePerMTok: 5 },
   "claude-opus-5-5": { inputPerMTok: 4, outputPerMTok: 20, cacheReadPerMTok: 0.2, cacheWritePerMTok: 5 },
   "claude-opus-5": { inputPerMTok: 5, outputPerMTok: 25, cacheReadPerMTok: 0.5, cacheWritePerMTok: 6.25 },
   "claude-opus-4": { inputPerMTok: 5, outputPerMTok: 25, cacheReadPerMTok: 0.5, cacheWritePerMTok: 6.25 },
   "claude-opus-4-1": { inputPerMTok: 15, outputPerMTok: 75, cacheReadPerMTok: 1.5, cacheWritePerMTok: 18.75 },
+  "claude-sonnet-5-6": { inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.1, cacheWritePerMTok: 2.5 },
+  "claude-sonnet-5-5": { inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.1, cacheWritePerMTok: 2.5 },
   "claude-sonnet-5": { inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.2, cacheWritePerMTok: 2.5 },
   "claude-sonnet-4": { inputPerMTok: 3, outputPerMTok: 15, cacheReadPerMTok: 0.3, cacheWritePerMTok: 3.75 },
+  // Prompts over 100k tokens cost 5x this, and session totals do not say which were.
+  "claude-haiku-5-5": { inputPerMTok: 0.1, outputPerMTok: 0.5, cacheReadPerMTok: 0.01, cacheWritePerMTok: 0.125, approximate: true },
   "claude-haiku-4": { inputPerMTok: 1, outputPerMTok: 5, cacheReadPerMTok: 0.1, cacheWritePerMTok: 1.25 },
   "claude-3-5-sonnet": { inputPerMTok: 3, outputPerMTok: 15, cacheReadPerMTok: 0.3, cacheWritePerMTok: 3.75 },
   "claude-3-5-haiku": { inputPerMTok: 0.8, outputPerMTok: 4, cacheReadPerMTok: 0.08, cacheWritePerMTok: 1 }
 };
+var CACHE_WRITE_1H_INPUT_MULTIPLIER = 2;
 var FAMILY_FALLBACK = {
-  fable: "claude-fable-5-1",
-  mythos: "claude-mythos-5-1",
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5",
-  haiku: "claude-haiku-4"
+  fable: "claude-fable-5-2",
+  mythos: "claude-mythos-5-2",
+  opus: "claude-opus-5-6",
+  sonnet: "claude-sonnet-5-6",
+  haiku: "claude-haiku-5-5"
 };
 var DEFAULT_RATE = { inputPerMTok: 3, outputPerMTok: 15, cacheReadPerMTok: 0.3, cacheWritePerMTok: 3.75 };
 function lookupRateInfo(modelId) {
@@ -1352,7 +1432,7 @@ function lookupRateInfo(modelId) {
     }
   }
   if (bestKey) {
-    return { rate: PRICING[bestKey], known: true };
+    return { rate: PRICING[bestKey], known: PRICING[bestKey].approximate !== true };
   }
   for (const family of Object.keys(FAMILY_FALLBACK)) {
     if (lower.includes(family)) {
@@ -1370,9 +1450,10 @@ function isRateKnown(modelId) {
 function toFiniteNumber(value) {
   return Number.isFinite(value) ? value : 0;
 }
-function estimateCostFromTokens(modelName, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens) {
+function estimateCostFromTokens(modelName, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens = 0) {
   const rate = lookupRate(modelName);
-  const cost = (inputTokens * rate.inputPerMTok + outputTokens * rate.outputPerMTok + cacheReadTokens * rate.cacheReadPerMTok + cacheWriteTokens * rate.cacheWritePerMTok) / 1e6;
+  const write1h = Math.min(cacheWrite1hTokens, cacheWriteTokens);
+  const cost = (inputTokens * rate.inputPerMTok + outputTokens * rate.outputPerMTok + cacheReadTokens * rate.cacheReadPerMTok + (cacheWriteTokens - write1h) * rate.cacheWritePerMTok + write1h * rate.inputPerMTok * CACHE_WRITE_1H_INPUT_MULTIPLIER) / 1e6;
   return Number.isFinite(cost) ? cost : null;
 }
 function estimateCost(stdin) {
@@ -1491,7 +1572,7 @@ import { pathToFileURL } from "node:url";
 function hyperlink(uri, text) {
   const esc = "\x1B";
   const st = "\\";
-  return `${esc}]8;;${uri}${esc}${st}${text}${esc}]8;;${esc}${st}`;
+  return `${esc}]8;;${sanitizeText(uri)}${esc}${st}${text}${esc}]8;;${esc}${st}`;
 }
 function renderProjectLine(ctx) {
   const display = ctx.config?.display;
@@ -1502,7 +1583,7 @@ function renderProjectLine(ctx) {
     const segments = ctx.stdin.cwd.split(/[/\\]/).filter(Boolean);
     const pathLevels = ctx.config?.pathLevels ?? 1;
     const projectPath = segments.length > 0 ? segments.slice(-pathLevels).join("/") : "/";
-    const coloredProject = project(projectPath, colors);
+    const coloredProject = project(sanitizeText(projectPath), colors);
     projectPart = hyperlink(pathToFileURL(ctx.stdin.cwd).href, coloredProject);
   }
   let gitPart = "";
@@ -1694,7 +1775,7 @@ function renderSessionLine(ctx) {
     const segments = ctx.stdin.cwd.split(/[/\\]/).filter(Boolean);
     const pathLevels = ctx.config?.pathLevels ?? 1;
     const projectPath = segments.length > 0 ? segments.slice(-pathLevels).join("/") : "/";
-    projectPart = project(projectPath, colors);
+    projectPart = project(sanitizeText(projectPath), colors);
   }
   let gitPart = "";
   const gitConfig = ctx.config?.gitStatus;
@@ -1888,8 +1969,8 @@ function formatTarget(toolName, target) {
   if (!alreadyCut && oneLine.length <= MAX_TARGET) return oneLine;
   return `${oneLine.slice(0, MAX_TARGET - 1)}\u2026`;
 }
-function truncatePath(path13, maxLen = 20) {
-  const normalizedPath = path13.replace(/\\/g, "/");
+function truncatePath(path14, maxLen = 20) {
+  const normalizedPath = path14.replace(/\\/g, "/");
   if (normalizedPath.length <= maxLen) return normalizedPath;
   const parts = normalizedPath.split("/");
   const filename = parts.pop() || normalizedPath;
@@ -2268,7 +2349,7 @@ function renderSessionStatsLine(ctx) {
     for (const id of ids) {
       const st = usage[id];
       totalTokens += st.inputTokens + st.outputTokens;
-      const cost = estimateCostFromTokens(id, st.inputTokens, st.outputTokens, st.cacheReadTokens, st.cacheCreationTokens);
+      const cost = estimateCostFromTokens(id, st.inputTokens, st.outputTokens, st.cacheReadTokens, st.cacheCreationTokens, st.cacheCreation1hTokens);
       if (cost !== null) {
         totalCost += cost;
         costKnown = true;
@@ -3511,20 +3592,40 @@ function truncateToWidth(str, maxWidth) {
   }
   const suffix = maxWidth >= 3 ? "..." : ".".repeat(maxWidth);
   const keep = Math.max(0, maxWidth - suffix.length);
-  return `${sliceVisible(str, keep)}${suffix}${RESET}`;
+  const kept = sliceVisible(str, keep);
+  return `${kept}${endsInsideLink(kept) ? LINK_CLOSE : ""}${suffix}${RESET}`;
+}
+var LINK_CLOSE = "\x1B]8;;\x1B\\";
+var LINK_SEQUENCE = /^\x1b\]8;[^;]*;([^\x07\x1b]*)/;
+function linkState(ansi) {
+  const match = LINK_SEQUENCE.exec(ansi);
+  return match ? match[1] !== "" : null;
+}
+function endsInsideLink(str) {
+  let open = false;
+  for (const [sequence] of str.matchAll(ANSI_ESCAPE_GLOBAL)) {
+    open = linkState(sequence) ?? open;
+  }
+  return open;
 }
 function splitLineBySeparators(line) {
   const segments = [];
   const separators = [];
   let currentStart = 0;
+  let insideLink = false;
   let i = 0;
   while (i < line.length) {
     const ansiMatch = matchAnsiAt(line, i);
     if (ansiMatch) {
+      insideLink = linkState(ansiMatch) ?? insideLink;
       i += ansiMatch.length;
       continue;
     }
-    const separator = line.startsWith(" | ", i) ? " | " : line.startsWith(" \u2502 ", i) ? " \u2502 " : null;
+    let separator = null;
+    if (!insideLink) {
+      if (line.startsWith(" | ", i)) separator = " | ";
+      else if (line.startsWith(" \u2502 ", i)) separator = " \u2502 ";
+    }
     if (separator) {
       segments.push(line.slice(currentStart, i));
       separators.push(separator);
@@ -3885,7 +3986,7 @@ function readStringSetting(filePath, key) {
     const content = fs7.readFileSync(filePath, "utf8");
     const config = JSON.parse(content);
     if (typeof config[key] === "string") {
-      const value = config[key].trim();
+      const value = sanitizeText(config[key]).trim();
       return value.length > 0 ? value : void 0;
     }
   } catch (error) {
@@ -3893,23 +3994,41 @@ function readStringSetting(filePath, key) {
   }
   return void 0;
 }
-function countRulesInDir(rulesDir) {
-  if (!fs7.existsSync(rulesDir)) return 0;
-  let count = 0;
-  try {
-    const entries = fs7.readdirSync(rulesDir, { withFileTypes: true });
+function scanRules(rulesDir) {
+  const scan = { count: 0, sentinels: [] };
+  const visited = /* @__PURE__ */ new Set();
+  const visit = (dir) => {
+    let entries;
+    try {
+      const realDir = fs7.realpathSync(dir);
+      if (visited.has(realDir)) return;
+      visited.add(realDir);
+      scan.sentinels.push(dir);
+      entries = fs7.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      debug(`Failed to read rules from ${dir}:`, error);
+      return;
+    }
     for (const entry of entries) {
-      const fullPath = path6.join(rulesDir, entry.name);
-      if (entry.isDirectory()) {
-        count += countRulesInDir(fullPath);
-      } else if (entry.isFile() && entry.name.endsWith(".md")) {
-        count++;
+      const fullPath = path6.join(dir, entry.name);
+      let target = entry;
+      if (entry.isSymbolicLink()) {
+        try {
+          target = fs7.statSync(fullPath);
+        } catch {
+          scan.sentinels.push(fullPath);
+          continue;
+        }
+      }
+      if (target.isDirectory()) {
+        visit(fullPath);
+      } else if (target.isFile() && entry.name.endsWith(".md")) {
+        scan.count++;
       }
     }
-  } catch (error) {
-    debug(`Failed to read rules from ${rulesDir}:`, error);
-  }
-  return count;
+  };
+  if (fs7.existsSync(rulesDir)) visit(rulesDir);
+  return scan;
 }
 function normalizePathForComparison(inputPath) {
   let normalized = path6.normalize(path6.resolve(inputPath));
@@ -3934,7 +4053,7 @@ function pathsReferToSameLocation(pathA, pathB) {
     return false;
   }
 }
-var CONFIG_CACHE_VERSION = 2;
+var CONFIG_CACHE_VERSION = 3;
 function getConfigCachePath(cwd, claudeConfigDir, homeDir) {
   const identity = JSON.stringify({ v: CONFIG_CACHE_VERSION, cwd, claudeConfigDir });
   const hash = createHash3("sha256").update(identity).digest("hex");
@@ -3967,22 +4086,6 @@ function buildSentinelPaths(claudeDir, claudeConfigJsonPath, cwd) {
     );
   }
   return paths;
-}
-function collectRuleDirectorySentinels(rulesDir) {
-  if (!fs7.existsSync(rulesDir)) return [];
-  const sentinels = [rulesDir];
-  try {
-    const entries = fs7.readdirSync(rulesDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory()) {
-        continue;
-      }
-      sentinels.push(...collectRuleDirectorySentinels(path6.join(rulesDir, entry.name)));
-    }
-  } catch (error) {
-    debug(`Failed to read rule sentinel paths from ${rulesDir}:`, error);
-  }
-  return sentinels;
 }
 function statSentinels(paths) {
   const result = {};
@@ -4048,7 +4151,7 @@ function computeConfigCountsFresh(cwd) {
   if (fs7.existsSync(path6.join(claudeDir, "CLAUDE.md"))) {
     claudeMdCount++;
   }
-  rulesCount += countRulesInDir(path6.join(claudeDir, "rules"));
+  rulesCount += scanRules(path6.join(claudeDir, "rules")).count;
   const userSettings = path6.join(claudeDir, "settings.json");
   for (const name of getMcpServerNames(userSettings)) {
     userMcpServers.add(name);
@@ -4081,7 +4184,7 @@ function computeConfigCountsFresh(cwd) {
       claudeMdCount++;
     }
     if (!projectClaudeOverlapsUserScope) {
-      rulesCount += countRulesInDir(path6.join(cwd, ".claude", "rules"));
+      rulesCount += scanRules(path6.join(cwd, ".claude", "rules")).count;
     }
     const mcpJsonServers = getMcpServerNames(path6.join(cwd, ".mcp.json"));
     const projectSettings = path6.join(cwd, ".claude", "settings.json");
@@ -4122,11 +4225,11 @@ async function countConfigs(cwd) {
     return cached.data;
   }
   const result = computeConfigCountsFresh(cwd);
-  const ruleSentinelPaths = collectRuleDirectorySentinels(path6.join(claudeDir, "rules"));
+  const ruleSentinelPaths = scanRules(path6.join(claudeDir, "rules")).sentinels;
   const projectClaudeDir = normalizedCwd ? path6.join(normalizedCwd, ".claude") : null;
   const projectClaudeOverlapsUserScope = projectClaudeDir ? pathsReferToSameLocation(projectClaudeDir, claudeDir) : false;
   if (normalizedCwd && !projectClaudeOverlapsUserScope) {
-    ruleSentinelPaths.push(...collectRuleDirectorySentinels(path6.join(normalizedCwd, ".claude", "rules")));
+    ruleSentinelPaths.push(...scanRules(path6.join(normalizedCwd, ".claude", "rules")).sentinels);
   }
   const cacheSentinelPaths = Array.from(/* @__PURE__ */ new Set([...staticSentinelPaths, ...ruleSentinelPaths]));
   const cacheKey = {
@@ -4140,23 +4243,59 @@ async function countConfigs(cwd) {
 
 // src/git.ts
 import { execFile } from "node:child_process";
+import * as path7 from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
 var STATUS_TIMEOUT_MS = 1e3;
 var NUMSTAT_TIMEOUT_MS = 2e3;
 var SHORT_SHA_LENGTH = 7;
 function runGit(cwd, args, timeout) {
-  return execFileAsync("git", args, { cwd, timeout, encoding: "utf8", windowsHide: true });
+  const env = { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" };
+  return execFileAsync("git", ["-C", path7.resolve(cwd), ...args], {
+    cwd: path7.dirname(process.execPath),
+    timeout,
+    encoding: "utf8",
+    windowsHide: true,
+    env
+  });
+}
+var USER_CONFIG_SCOPES = /* @__PURE__ */ new Set(["system", "global", "command"]);
+var FILTER_COMMAND_KEY = /^filter\.(.*)\.(?:clean|smudge|process)$/s;
+async function safeConfigArgs(cwd) {
+  const { stdout } = await runGit(
+    cwd,
+    ["config", "--list", "--name-only", "--show-scope", "-z"],
+    STATUS_TIMEOUT_MS
+  );
+  const drivers = /* @__PURE__ */ new Set();
+  const fields = stdout.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const driver = FILTER_COMMAND_KEY.exec(fields[i + 1])?.[1];
+    if (driver !== void 0 && !USER_CONFIG_SCOPES.has(fields[i])) drivers.add(driver);
+  }
+  const args = ["-c", "core.fsmonitor="];
+  for (const driver of drivers) {
+    if (driver.includes("=") || driver.includes("\uFFFD")) {
+      throw new Error("repo filter driver cannot be overridden");
+    }
+    for (const command of ["clean", "smudge", "process"]) {
+      args.push("-c", `filter.${driver}.${command}=`);
+    }
+    args.push("-c", `filter.${driver}.required=false`);
+  }
+  return args;
 }
 async function getGitStatus(cwd, options = {}) {
   if (!cwd) return null;
   const repoUrl = repoBaseUrl(options.repo);
   const remotePromise = repoUrl ? Promise.resolve(repoUrl) : readOriginBaseUrl(cwd);
+  let safeConfig;
   let statusOut;
   try {
+    safeConfig = await safeConfigArgs(cwd);
     ({ stdout: statusOut } = await runGit(
       cwd,
-      ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z"],
+      [...safeConfig, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "--ignore-submodules=dirty"],
       STATUS_TIMEOUT_MS
     ));
   } catch {
@@ -4167,7 +4306,7 @@ async function getGitStatus(cwd, options = {}) {
   const isDirty = parsed.fileStats !== void 0;
   let lineDiff;
   if (isDirty && (options.numstat ?? true) && parsed.hasCommits) {
-    lineDiff = await readLineDiffs(cwd, parsed.fileStats);
+    lineDiff = await readLineDiffs(cwd, safeConfig, parsed.fileStats);
   }
   const baseUrl = await remotePromise;
   const branchUrl = baseUrl && parsed.onBranch ? `${baseUrl}/tree/${parsed.branch}` : void 0;
@@ -4184,7 +4323,7 @@ async function getGitStatus(cwd, options = {}) {
 async function branchOnlyStatus(cwd, remotePromise) {
   try {
     const { stdout } = await runGit(cwd, ["rev-parse", "--abbrev-ref", "HEAD"], STATUS_TIMEOUT_MS);
-    const branch = stdout.trim();
+    const branch = sanitizeText(stdout.trim());
     if (!branch) return null;
     const baseUrl = await remotePromise;
     const branchUrl = baseUrl && branch !== "HEAD" ? `${baseUrl}/tree/${branch}` : void 0;
@@ -4206,11 +4345,22 @@ async function readOriginBaseUrl(cwd) {
     return null;
   }
 }
-async function readLineDiffs(cwd, fileStats) {
+async function readLineDiffs(cwd, safeConfig, fileStats) {
   try {
     const { stdout } = await runGit(
       cwd,
-      ["-c", "diff.autoRefreshIndex=false", "diff", "--numstat", "HEAD"],
+      [
+        ...safeConfig,
+        "diff-index",
+        "--numstat",
+        "-z",
+        "-M",
+        "--ignore-submodules=dirty",
+        "--no-ext-diff",
+        "--no-textconv",
+        "HEAD",
+        "--"
+      ],
       NUMSTAT_TIMEOUT_MS
     );
     const { totalDiff, perFileDiff } = parseNumstat(stdout);
@@ -4252,7 +4402,7 @@ function parsePorcelainV2(output) {
   }
   result.hasCommits = oid !== "" && oid !== "(initial)";
   result.onBranch = head !== "" && head !== "(detached)";
-  result.branch = result.onBranch ? head : result.hasCommits ? oid.slice(0, SHORT_SHA_LENGTH) : "";
+  result.branch = result.onBranch ? sanitizeText(head) : result.hasCommits ? oid.slice(0, SHORT_SHA_LENGTH) : "";
   if (entries > 0) result.fileStats = stats;
   return result;
 }
@@ -4267,8 +4417,8 @@ function pathAfterFields(record, fieldCount) {
 function addTrackedEntry(stats, xy, fullPath) {
   const index = xy[0];
   const worktree = xy[1];
-  const basename = fullPath.split("/").pop() ?? fullPath;
-  if (index === "A") {
+  const basename = sanitizeText(fullPath.split("/").pop() ?? fullPath);
+  if (index === "A" || worktree === "A") {
     stats.added++;
     stats.trackedFiles.push({ basename, fullPath, type: "added" });
   } else if (index === "D" || worktree === "D") {
@@ -4282,12 +4432,17 @@ function addTrackedEntry(stats, xy, fullPath) {
 function parseNumstat(numstatOutput) {
   const totalDiff = { added: 0, deleted: 0 };
   const perFileDiff = /* @__PURE__ */ new Map();
-  for (const line of numstatOutput.trim().split("\n").filter(Boolean)) {
-    const parts = line.split("	");
-    if (parts.length < 3) continue;
-    const added = parseInt(parts[0], 10);
-    const deleted = parseInt(parts[1], 10);
-    const filePath = parts[2];
+  const records = numstatOutput.split("\0");
+  for (let i = 0; i < records.length; i++) {
+    const match = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(records[i]);
+    if (!match) continue;
+    const added = parseInt(match[1], 10);
+    const deleted = parseInt(match[2], 10);
+    let filePath = match[3];
+    if (!filePath) {
+      filePath = records[i + 2] ?? "";
+      i += 2;
+    }
     if (Number.isNaN(added) || Number.isNaN(deleted)) continue;
     totalDiff.added += added;
     totalDiff.deleted += deleted;
@@ -4311,13 +4466,13 @@ import { join as join13 } from "node:path";
 
 // src/state/burn-samples.ts
 import { readFileSync as readFileSync5, writeFileSync as writeFileSync4, mkdirSync as mkdirSync4 } from "node:fs";
-import * as path7 from "node:path";
+import * as path8 from "node:path";
 import { createHash as createHash4 } from "node:crypto";
 var WINDOW_MS = 5 * 60 * 1e3;
 var UTF8 = "utf8";
 function getBurnSamplePath(transcriptPath) {
-  const hash = createHash4("sha256").update(path7.resolve(transcriptPath)).digest("hex");
-  return path7.join(getHudPluginDir(getHomeDir()), "burn-samples", `${hash}.json`);
+  const hash = createHash4("sha256").update(path8.resolve(transcriptPath)).digest("hex");
+  return path8.join(getHudPluginDir(getHomeDir()), "burn-samples", `${hash}.json`);
 }
 function loadInWindowSamples(transcriptPath) {
   const filePath = getBurnSamplePath(transcriptPath);
@@ -4367,7 +4522,7 @@ function readBurnTrend(transcriptPath) {
 function writeBurnSamples(transcriptPath, tokensTotal) {
   const filePath = getBurnSamplePath(transcriptPath);
   try {
-    mkdirSync4(path7.dirname(filePath), { recursive: true });
+    mkdirSync4(path8.dirname(filePath), { recursive: true });
     let samples = [];
     try {
       const raw = JSON.parse(readFileSync5(filePath, UTF8));
@@ -4387,13 +4542,13 @@ function writeBurnSamples(transcriptPath, tokensTotal) {
 
 // src/state/trend-samples.ts
 import { readFileSync as readFileSync6, writeFileSync as writeFileSync5, mkdirSync as mkdirSync5 } from "node:fs";
-import * as path8 from "node:path";
+import * as path9 from "node:path";
 import { createHash as createHash5 } from "node:crypto";
 var UTF82 = "utf8";
 var MIN_SPAN_MS = 60 * 1e3;
 function getTrendSamplePath(key) {
   const hash = createHash5("sha256").update(key).digest("hex");
-  return path8.join(getHudPluginDir(getHomeDir()), "trend-samples", `${hash}.json`);
+  return path9.join(getHudPluginDir(getHomeDir()), "trend-samples", `${hash}.json`);
 }
 function loadSamples(filePath) {
   try {
@@ -4406,7 +4561,7 @@ function loadSamples(filePath) {
 function recordTrendSample(key, value, windowMs) {
   const filePath = getTrendSamplePath(key);
   try {
-    mkdirSync5(path8.dirname(filePath), { recursive: true });
+    mkdirSync5(path9.dirname(filePath), { recursive: true });
     let samples = loadSamples(filePath);
     const cutoff = Date.now() - windowMs;
     samples = samples.filter((s) => s.timestamp >= cutoff && s.value <= value);
@@ -4432,13 +4587,13 @@ function readTrendRatePerMin(key, windowMs) {
 
 // src/state/git-cache.ts
 import { readFileSync as readFileSync7, writeFileSync as writeFileSync6, mkdirSync as mkdirSync6, statSync as statSync5 } from "node:fs";
-import * as path9 from "node:path";
+import * as path10 from "node:path";
 import { createHash as createHash6 } from "node:crypto";
 var TTL_MS = 3e4;
 var PARTIAL_TTL_MS = 5e3;
 function getGitCachePath(cwd) {
-  const hash = createHash6("sha256").update(path9.resolve(cwd)).digest("hex");
-  return path9.join(getHudPluginDir(getHomeDir()), "git-cache", `${hash}.json`);
+  const hash = createHash6("sha256").update(path10.resolve(cwd)).digest("hex");
+  return path10.join(getHudPluginDir(getHomeDir()), "git-cache", `${hash}.json`);
 }
 function mtimeOf(file) {
   try {
@@ -4448,16 +4603,16 @@ function mtimeOf(file) {
   }
 }
 function findGitDir(cwd) {
-  let dir = path9.resolve(cwd);
+  let dir = path10.resolve(cwd);
   for (; ; ) {
-    const dotGit = path9.join(dir, ".git");
+    const dotGit = path10.join(dir, ".git");
     try {
       if (!statSync5(dotGit).isFile()) return dotGit;
       const match = /^gitdir:\s*(.+)$/m.exec(readFileSync7(dotGit, "utf8"));
-      return match ? path9.resolve(dir, match[1].trim()) : null;
+      return match ? path10.resolve(dir, match[1].trim()) : null;
     } catch {
     }
-    const parent = path9.dirname(dir);
+    const parent = path10.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
   }
@@ -4465,7 +4620,7 @@ function findGitDir(cwd) {
 function gitStamp(cwd) {
   const gitDir = findGitDir(cwd);
   if (!gitDir) return null;
-  return `${mtimeOf(path9.join(gitDir, "index"))}:${mtimeOf(path9.join(gitDir, "logs", "HEAD"))}`;
+  return `${mtimeOf(path10.join(gitDir, "index"))}:${mtimeOf(path10.join(gitDir, "logs", "HEAD"))}`;
 }
 async function getGitStatusCached(cwd, fetcher, now = Date.now) {
   if (!cwd) return null;
@@ -4482,7 +4637,7 @@ async function getGitStatusCached(cwd, fetcher, now = Date.now) {
   }
   const status = await fetcher(cwd);
   try {
-    mkdirSync6(path9.dirname(cachePath), { recursive: true });
+    mkdirSync6(path10.dirname(cachePath), { recursive: true });
     writeFileSync6(cachePath, JSON.stringify({ cachedAt: now(), stamp, status }), "utf8");
   } catch {
   }
@@ -4491,7 +4646,7 @@ async function getGitStatusCached(cwd, fetcher, now = Date.now) {
 
 // src/state/cache-sweep.ts
 import * as fs8 from "node:fs";
-import * as path10 from "node:path";
+import * as path11 from "node:path";
 var SWEEP_INTERVAL_MS = 60 * 60 * 1e3;
 var MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
 var CACHE_DIRS = ["transcript-cache", "burn-samples", "trend-samples", "git-cache", "config-cache"];
@@ -4514,7 +4669,7 @@ function listDir(dir) {
 function sweepStaleCaches() {
   try {
     const dir = getHudPluginDir(getHomeDir());
-    const marker = path10.join(dir, "last-sweep");
+    const marker = path11.join(dir, "last-sweep");
     const now = Date.now();
     try {
       const stat = fs8.statSync(marker);
@@ -4522,11 +4677,12 @@ function sweepStaleCaches() {
     } catch {
     }
     fs8.mkdirSync(dir, { recursive: true });
+    fs8.chmodSync(dir, 448);
     fs8.writeFileSync(marker, new Date(now).toISOString(), "utf8");
     for (const sub of CACHE_DIRS) {
-      const subDir = path10.join(dir, sub);
+      const subDir = path11.join(dir, sub);
       for (const name of listDir(subDir)) {
-        unlinkIfOlder(path10.join(subDir, name), now, MAX_AGE_MS);
+        unlinkIfOlder(path11.join(subDir, name), now, MAX_AGE_MS);
       }
     }
   } catch {
@@ -4535,10 +4691,10 @@ function sweepStaleCaches() {
 
 // src/state/active-sessions.ts
 import * as fs9 from "node:fs";
-import * as path11 from "node:path";
+import * as path12 from "node:path";
 var ACTIVE_WINDOW_MS = 5 * 60 * 1e3;
 function countActiveSessions(nowMs = Date.now()) {
-  const dir = path11.join(getHudPluginDir(getHomeDir()), "transcript-cache");
+  const dir = path12.join(getHudPluginDir(getHomeDir()), "transcript-cache");
   let names;
   try {
     names = fs9.readdirSync(dir);
@@ -4548,7 +4704,7 @@ function countActiveSessions(nowMs = Date.now()) {
   let active = 0;
   for (const name of names) {
     try {
-      if (nowMs - fs9.statSync(path11.join(dir, name)).mtimeMs <= ACTIVE_WINDOW_MS) active++;
+      if (nowMs - fs9.statSync(path12.join(dir, name)).mtimeMs <= ACTIVE_WINDOW_MS) active++;
     } catch {
     }
   }
@@ -4557,7 +4713,7 @@ function countActiveSessions(nowMs = Date.now()) {
 
 // src/state/pet-state.ts
 import * as fs10 from "node:fs";
-import * as path12 from "node:path";
+import * as path13 from "node:path";
 import { createHash as createHash7 } from "node:crypto";
 var LEVEL_XP = [
   { level: "legend", min: 8e8 },
@@ -4591,11 +4747,11 @@ var ALERT_SLICE_MS = {
 };
 var IDLE_STATES = /* @__PURE__ */ new Set(["calm", "waiting", "bored", "sleeping", "sad", "sick"]);
 function getPetStatePath() {
-  return path12.join(getHudPluginDir(getHomeDir()), "pet-state.json");
+  return path13.join(getHudPluginDir(getHomeDir()), "pet-state.json");
 }
 function wasJustPetted(now) {
   try {
-    const touch = path12.join(getHudPluginDir(getHomeDir()), "pet-touch");
+    const touch = path13.join(getHudPluginDir(getHomeDir()), "pet-touch");
     return now - fs10.statSync(touch).mtimeMs <= KAWAII_SHOW_MS;
   } catch {
     return false;
@@ -4621,7 +4777,7 @@ function loadPetState() {
 function savePetState(state) {
   try {
     const filePath = getPetStatePath();
-    fs10.mkdirSync(path12.dirname(filePath), { recursive: true });
+    fs10.mkdirSync(path13.dirname(filePath), { recursive: true });
     fs10.writeFileSync(filePath, JSON.stringify(state), "utf8");
   } catch {
   }
@@ -4646,7 +4802,7 @@ function sessionTokensTotal(transcript) {
 }
 function resolvePetStatus(input, now) {
   const file = loadPetState();
-  const hash = createHash7("sha256").update(path12.resolve(input.transcriptPath)).digest("hex");
+  const hash = createHash7("sha256").update(path13.resolve(input.transcriptPath)).digest("hex");
   const prev = file.transcripts[hash];
   if (file.lastSeenMs > 0 && now - file.lastSeenMs > SAD_GAP_MS) {
     file.sadUntilMs = now + SAD_SHOW_MS;

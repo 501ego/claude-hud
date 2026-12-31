@@ -3,22 +3,24 @@ import * as path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { createHash } from 'node:crypto';
 import { getHudPluginDir, getHomeDir } from './claude-config-dir.js';
+import { sanitizeOptional, sanitizeText } from './utils/sanitize.js';
 import type { TranscriptData, ToolEntry, AgentEntry, TodoItem, SessionTokenUsage } from './types.js';
 
-interface TokenUsageIteration {
-  type?: string;
-  model?: string;
+interface TokenCounts {
   input_tokens?: number;
   output_tokens?: number;
   cache_creation_input_tokens?: number;
   cache_read_input_tokens?: number;
+  /** cache_creation_input_tokens split by TTL. */
+  cache_creation?: { ephemeral_1h_input_tokens?: number } | null;
 }
 
-interface TokenUsage {
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_creation_input_tokens?: number;
-  cache_read_input_tokens?: number;
+interface TokenUsageIteration extends TokenCounts {
+  type?: string;
+  model?: string;
+}
+
+interface TokenUsage extends TokenCounts {
   iterations?: TokenUsageIteration[];
 }
 
@@ -28,6 +30,8 @@ interface TranscriptLine {
   slug?: string;
   customTitle?: string;
   message?: {
+    /** API response id, shared by every line that response was split into. */
+    id?: string;
     model?: string;
     content?: ContentBlock[] | string;
     usage?: TokenUsage;
@@ -77,28 +81,39 @@ interface SerializedTranscriptData {
   modelUsage?: Record<string, SessionTokenUsage>;
 }
 
+/**
+ * A deleted task keeps its slot: task ids are resolved by creation order, so
+ * removing the entry would shift every later one.
+ */
+interface TrackedTodo extends Omit<TodoItem, 'status'> {
+  status: TodoItem['status'] | 'deleted';
+}
+
 interface ParseState {
   toolMap: Map<string, ToolEntry>;
   agentMap: Map<string, AgentEntry>;
-  latestTodos: TodoItem[];
+  latestTodos: TrackedTodo[];
   taskIdToIndex: Map<string, number>;
   latestSlug?: string;
   customTitle?: string;
   sessionStart?: Date;
   sessionTokens: SessionTokenUsage;
   modelUsage: Record<string, SessionTokenUsage>;
+  /** What was already counted for the latest responses, by message id. */
+  recentUsage: Map<string, SessionTokenUsage[]>;
 }
 
 interface SerializedParseState {
   tools: SerializedToolEntry[];
   agents: SerializedAgentEntry[];
-  todos: TodoItem[];
+  todos: TrackedTodo[];
   taskIdToIndex: Array<[string, number]>;
   latestSlug?: string;
   customTitle?: string;
   sessionStart?: string;
   sessionTokens: SessionTokenUsage;
   modelUsage: Record<string, SessionTokenUsage>;
+  recentUsage: Array<[string, SessionTokenUsage[]]>;
 }
 
 interface TranscriptCacheFile {
@@ -113,12 +128,17 @@ interface TranscriptCacheFile {
 // v3: orphaned running tools are closed by text-only assistant messages.
 // v4: agent model comes from toolUseResult.resolvedModel; alias map removed.
 // v5: async agents complete on their <task-notification>, not on launch.
-const CACHE_VERSION = 5;
+// v6: usage counted once per response, 1h cache writes, deleted tasks, clean text.
+const CACHE_VERSION = 6;
 const TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 const NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 const NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
 const MAX_CACHED_TOOLS = 100;
 const MAX_CACHED_AGENTS = 50;
+/** Lines of one response sit together; the margin covers responses logged in parallel. */
+const MAX_RECENT_RESPONSES = 32;
+/** Model name Claude Code gives to messages it writes itself (interruptions, API errors). */
+const SYNTHETIC_MODEL = '<synthetic>';
 
 let createReadStreamImpl: typeof fs.createReadStream = fs.createReadStream;
 
@@ -136,11 +156,13 @@ function normalizeSessionTokens(tokens: unknown): SessionTokenUsage | undefined 
   }
 
   const raw = tokens as Record<string, unknown>;
+  const cacheCreation1hTokens = normalizeTokenCount(raw.cacheCreation1hTokens);
   return {
     inputTokens: normalizeTokenCount(raw.inputTokens),
     outputTokens: normalizeTokenCount(raw.outputTokens),
     cacheCreationTokens: normalizeTokenCount(raw.cacheCreationTokens),
     cacheReadTokens: normalizeTokenCount(raw.cacheReadTokens),
+    ...(cacheCreation1hTokens > 0 ? { cacheCreation1hTokens } : {}),
   };
 }
 
@@ -233,6 +255,7 @@ function createParseState(): ParseState {
       cacheReadTokens: 0,
     },
     modelUsage: {},
+    recentUsage: new Map(),
   };
 }
 
@@ -249,6 +272,7 @@ function serializeParseState(state: ParseState): SerializedParseState {
     sessionStart: state.sessionStart?.toISOString(),
     sessionTokens: state.sessionTokens,
     modelUsage: state.modelUsage,
+    recentUsage: [...state.recentUsage.entries()],
   };
 }
 
@@ -286,6 +310,9 @@ function deserializeParseState(raw: SerializedParseState): ParseState | null {
           state.modelUsage[model] = normalized;
         }
       }
+    }
+    if (Array.isArray(raw.recentUsage)) {
+      state.recentUsage = new Map(raw.recentUsage);
     }
     return state;
   } catch {
@@ -379,7 +406,7 @@ function deriveResult(state: ParseState): TranscriptData {
   return {
     tools: [...state.toolMap.values()].slice(-20),
     agents: [...state.agentMap.values()].slice(-10),
-    todos: state.latestTodos.map((todo) => ({ ...todo })),
+    todos: state.latestTodos.filter(isLiveTodo).map((todo) => ({ ...todo })),
     sessionStart: state.sessionStart,
     sessionName: state.customTitle ?? state.latestSlug,
     sessionTokens: { ...state.sessionTokens },
@@ -387,52 +414,97 @@ function deriveResult(state: ParseState): TranscriptData {
   };
 }
 
-function addUsage(target: SessionTokenUsage, inp: number, out: number, cacheCreate: number, cacheRead: number): void {
-  target.inputTokens += inp;
-  target.outputTokens += out;
-  target.cacheCreationTokens += cacheCreate;
-  target.cacheReadTokens += cacheRead;
+function isLiveTodo(todo: TrackedTodo): todo is TodoItem {
+  return todo.status !== 'deleted';
 }
 
-function ensureModelUsage(state: ParseState, modelId: string): SessionTokenUsage {
-  if (!state.modelUsage[modelId]) {
-    state.modelUsage[modelId] = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
+const USAGE_FIELDS = [
+  'inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'cacheCreation1hTokens',
+] as const;
+
+function emptyUsage(): SessionTokenUsage {
+  return { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
+}
+
+function toSessionUsage(raw: TokenCounts): SessionTokenUsage {
+  const oneHour = normalizeTokenCount(raw.cache_creation?.ephemeral_1h_input_tokens);
+  return {
+    inputTokens: normalizeTokenCount(raw.input_tokens),
+    outputTokens: normalizeTokenCount(raw.output_tokens),
+    cacheCreationTokens: normalizeTokenCount(raw.cache_creation_input_tokens),
+    cacheReadTokens: normalizeTokenCount(raw.cache_read_input_tokens),
+    ...(oneHour > 0 ? { cacheCreation1hTokens: oneHour } : {}),
+  };
+}
+
+function addUsage(target: SessionTokenUsage, usage: SessionTokenUsage): void {
+  for (const field of USAGE_FIELDS) {
+    const amount = usage[field] ?? 0;
+    if (amount > 0) target[field] = (target[field] ?? 0) + amount;
   }
-  return state.modelUsage[modelId];
+}
+
+/** What `usage` adds on top of the `counted` part of the same response. */
+function usageBeyond(usage: SessionTokenUsage, counted: SessionTokenUsage | undefined): SessionTokenUsage {
+  if (!counted) return usage;
+  const extra = emptyUsage();
+  for (const field of USAGE_FIELDS) {
+    const amount = (usage[field] ?? 0) - (counted[field] ?? 0);
+    if (amount > 0) extra[field] = amount;
+  }
+  return extra;
+}
+
+/**
+ * Claude Code logs one API response as several lines (one per content block),
+ * each repeating the usage of the whole response. Count a response once: a
+ * repeated id only adds what grew since its previous line.
+ */
+function countResponseUsage(message: NonNullable<TranscriptLine['message']>, state: ParseState): void {
+  const usage = message.usage;
+  if (!usage || message.model === SYNTHETIC_MODEL) return;
+
+  const parts: Array<{ model?: string; usage: SessionTokenUsage }> = [
+    { model: message.model, usage: toSessionUsage(usage) },
+  ];
+  for (const iter of Array.isArray(usage.iterations) ? usage.iterations : []) {
+    if (iter.type === 'advisor_message' && iter.model) {
+      parts.push({ model: iter.model, usage: toSessionUsage(iter) });
+    }
+  }
+
+  const counted = message.id ? state.recentUsage.get(message.id) ?? [] : [];
+  parts.forEach((part, index) => {
+    const extra = usageBeyond(part.usage, counted[index]);
+    addUsage(state.sessionTokens, extra);
+    if (part.model) {
+      addUsage(state.modelUsage[sanitizeText(part.model)] ??= emptyUsage(), extra);
+    }
+    if (counted[index]) addUsage(counted[index], extra);
+    else counted[index] = part.usage;
+  });
+
+  if (message.id) {
+    state.recentUsage.delete(message.id);
+    state.recentUsage.set(message.id, counted);
+    if (state.recentUsage.size > MAX_RECENT_RESPONSES) {
+      const oldest = state.recentUsage.keys().next().value;
+      if (oldest !== undefined) state.recentUsage.delete(oldest);
+    }
+  }
 }
 
 function processLine(line: string, state: ParseState): void {
   const entry = JSON.parse(line) as TranscriptLine;
 
   if (entry.type === 'custom-title' && typeof entry.customTitle === 'string') {
-    state.customTitle = entry.customTitle;
+    state.customTitle = sanitizeText(entry.customTitle);
   } else if (typeof entry.slug === 'string') {
-    state.latestSlug = entry.slug;
+    state.latestSlug = sanitizeText(entry.slug);
   }
 
-  if (entry.type === 'assistant' && entry.message?.usage) {
-    const usage = entry.message.usage;
-    const inp = normalizeTokenCount(usage.input_tokens);
-    const out = normalizeTokenCount(usage.output_tokens);
-    const cacheCreate = normalizeTokenCount(usage.cache_creation_input_tokens);
-    const cacheRead = normalizeTokenCount(usage.cache_read_input_tokens);
-    addUsage(state.sessionTokens, inp, out, cacheCreate, cacheRead);
-    const modelId = entry.message.model;
-    if (modelId) {
-      addUsage(ensureModelUsage(state, modelId), inp, out, cacheCreate, cacheRead);
-    }
-    if (Array.isArray(usage.iterations)) {
-      for (const iter of usage.iterations) {
-        if (iter.type === 'advisor_message' && iter.model) {
-          const iInp = normalizeTokenCount(iter.input_tokens);
-          const iOut = normalizeTokenCount(iter.output_tokens);
-          const iCreate = normalizeTokenCount(iter.cache_creation_input_tokens);
-          const iRead = normalizeTokenCount(iter.cache_read_input_tokens);
-          addUsage(ensureModelUsage(state, iter.model), iInp, iOut, iCreate, iRead);
-          addUsage(state.sessionTokens, iInp, iOut, iCreate, iRead);
-        }
-      }
-    }
+  if (entry.type === 'assistant' && entry.message) {
+    countResponseUsage(entry.message, state);
   }
 
   if (line.includes('<task-notification>')) {
@@ -561,6 +633,10 @@ function processEntry(entry: TranscriptLine, state: ParseState): void {
     state.sessionStart = timestamp;
   }
 
+  // Other records can embed whole messages (api-request-blob replays the
+  // request): their tool calls already happened, and would show as running.
+  if (entry.type && entry.type !== 'assistant' && entry.type !== 'user') return;
+
   const content = entry.message?.content;
   if (!content || !Array.isArray(content)) return;
 
@@ -570,7 +646,7 @@ function processEntry(entry: TranscriptLine, state: ParseState): void {
     if (block.type === 'tool_use' && block.id && block.name) {
       const toolEntry: ToolEntry = {
         id: block.id,
-        name: block.name,
+        name: sanitizeText(block.name),
         target: extractTarget(block.name, block.input),
         status: 'running',
         startTime: timestamp,
@@ -580,9 +656,9 @@ function processEntry(entry: TranscriptLine, state: ParseState): void {
         const input = block.input as Record<string, unknown>;
         const agentEntry: AgentEntry = {
           id: block.id,
-          type: (input?.subagent_type as string) ?? 'unknown',
-          model: (input?.model as string) ?? undefined,
-          description: (input?.description as string) ?? undefined,
+          type: sanitizeOptional(input?.subagent_type) ?? 'unknown',
+          model: sanitizeOptional(input?.model),
+          description: sanitizeOptional(input?.description),
           status: 'running',
           startTime: timestamp,
         };
@@ -602,7 +678,7 @@ function processEntry(entry: TranscriptLine, state: ParseState): void {
 
           latestTodos.length = 0;
           taskIdToIndex.clear();
-          latestTodos.push(...input.todos);
+          latestTodos.push(...input.todos.map((todo) => ({ ...todo, content: sanitizeOptional(todo.content) ?? '' })));
 
           for (let i = 0; i < latestTodos.length; i++) {
             const ids = contentToTaskIds.get(latestTodos[i].content);
@@ -618,7 +694,7 @@ function processEntry(entry: TranscriptLine, state: ParseState): void {
         const input = block.input as Record<string, unknown>;
         const subject = typeof input?.subject === 'string' ? input.subject : '';
         const description = typeof input?.description === 'string' ? input.description : '';
-        const content = subject || description || 'Untitled task';
+        const content = sanitizeText(subject || description) || 'Untitled task';
         const status = normalizeTaskStatus(input?.status) ?? 'pending';
         latestTodos.push({ content, status });
 
@@ -633,14 +709,14 @@ function processEntry(entry: TranscriptLine, state: ParseState): void {
         const input = block.input as Record<string, unknown>;
         const index = resolveTaskIndex(input?.taskId, taskIdToIndex, latestTodos);
         if (index !== null) {
-          const status = normalizeTaskStatus(input?.status);
+          const status = input?.status === 'deleted' ? 'deleted' : normalizeTaskStatus(input?.status);
           if (status) {
             latestTodos[index].status = status;
           }
 
           const subject = typeof input?.subject === 'string' ? input.subject : '';
           const description = typeof input?.description === 'string' ? input.description : '';
-          const content = subject || description;
+          const content = sanitizeText(subject || description);
           if (content) {
             latestTodos[index].content = content;
           }
@@ -665,7 +741,7 @@ function processEntry(entry: TranscriptLine, state: ParseState): void {
         }
         const resolvedModel = entry.toolUseResult?.resolvedModel;
         if (typeof resolvedModel === 'string' && resolvedModel) {
-          agent.model = resolvedModel;
+          agent.model = sanitizeText(resolvedModel);
         }
       }
     }
@@ -694,14 +770,13 @@ function extractTarget(toolName: string, input?: Record<string, unknown>): strin
     case 'Read':
     case 'Write':
     case 'Edit':
-      return (input.file_path as string) ?? (input.path as string);
+      return sanitizeOptional(input.file_path) ?? sanitizeOptional(input.path);
     case 'Glob':
-      return input.pattern as string;
     case 'Grep':
-      return input.pattern as string;
+      return sanitizeOptional(input.pattern);
     case 'Bash': {
-      const cmd = input.command;
-      if (typeof cmd !== 'string' || cmd.length === 0) return undefined;
+      const cmd = sanitizeOptional(input.command);
+      if (!cmd) return undefined;
       return cmd.slice(0, 30) + (cmd.length > 30 ? '...' : '');
     }
   }
@@ -711,7 +786,7 @@ function extractTarget(toolName: string, input?: Record<string, unknown>): strin
 function resolveTaskIndex(
   taskId: unknown,
   taskIdToIndex: Map<string, number>,
-  latestTodos: TodoItem[]
+  latestTodos: TrackedTodo[]
 ): number | null {
   if (typeof taskId === 'string' || typeof taskId === 'number') {
     const key = String(taskId);

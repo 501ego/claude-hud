@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lookupRate, estimateCostFromTokens, estimateCost } from '../dist/pricing.js';
+import { lookupRate, isRateKnown, estimateCostFromTokens, estimateCost } from '../dist/pricing.js';
 
-// Rates verified against platform.claude.com/docs pricing (2026-05).
-// cacheWrite = 5-minute cache write = 1.25x base input. cacheRead = 0.1x base input.
+// Rates verified against platform.claude.com/docs pricing (2026-12).
+// cacheWrite = 5-minute cache write = 1.25x base input. cacheRead = 0.1x base input,
+// 0.05x on Opus/Sonnet 5.5+ and 0.025x on Fable/Mythos 5.1+.
 
 test('lookupRate resolves the Opus 4.x tier ($5/$25) for current Opus slugs', () => {
   // Opus 4.5+ ($5/$25). NOTE: bare deprecated Opus 4 / Opus 4.1 cost $15/$75; 4.1 is
@@ -95,4 +96,30 @@ test('estimateCost is null-safe when usage is missing', () => {
   const { cost, totalTokens } = estimateCost({ model: { id: 'claude-opus-4-8' } });
   assert.equal(cost, 0);
   assert.equal(totalTokens, 0);
+});
+
+test('lookupRate resolves the current 5.x models', () => {
+  const expected = {
+    'claude-fable-5-2': [8, 40, 0.2, 10],
+    'claude-opus-5-6': [4, 20, 0.2, 5],
+    'claude-opus-5-5': [4, 20, 0.2, 5],
+    'claude-opus-5': [5, 25, 0.5, 6.25],
+    'claude-sonnet-5-6': [2, 10, 0.1, 2.5],
+    'claude-sonnet-5': [2, 10, 0.2, 2.5],
+  };
+  for (const [id, prices] of Object.entries(expected)) {
+    const rate = lookupRate(id);
+    assert.deepEqual([rate.inputPerMTok, rate.outputPerMTok, rate.cacheReadPerMTok, rate.cacheWritePerMTok], prices, id);
+    assert.equal(isRateKnown(id), true, id);
+  }
+});
+
+test('Haiku 5.5 is approximate: its price depends on each prompt length', () => {
+  assert.equal(lookupRate('claude-haiku-5-5').inputPerMTok, 0.1);
+  assert.equal(isRateKnown('claude-haiku-5-5'), false);
+});
+
+test('1-hour cache writes cost twice the input price', () => {
+  // 1M writes on Opus 5.6: 400k at 5 minutes ($5) + 600k at 1 hour ($8).
+  assert.equal(estimateCostFromTokens('claude-opus-5-6', 0, 0, 0, 1_000_000, 600_000), 0.4 * 5 + 0.6 * 8);
 });

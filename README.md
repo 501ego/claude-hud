@@ -259,12 +259,28 @@ Claude Code → stdin JSON → claude-hud → stdout → displayed in your termi
 - Parses transcript for tool/agent/todo activity
 - Re-runs on session events, plus every 15 s through `statusLine.refreshInterval`
 
+### What it runs and touches
+
+- **Network:** none. It has no runtime dependencies and sends nothing anywhere.
+- **Programs:** `git` (status, line counts, remote URL) and, on macOS with
+  `showMemoryUsage`, `/usr/bin/vm_stat`. No background process stays behind.
+- **Reads:** what Claude Code sends on stdin, the session transcript, and your
+  Claude settings and rules to count them. It never opens `.credentials.json`.
+- **Writes:** caches and samples in `<config dir>/plugins/claude-hud/`, a folder
+  only your user can open. They include file names, task titles and the first 30
+  characters of recent commands. Files unused for a week are deleted.
+- **Untrusted repos:** a cloned repo can carry a git config that runs commands.
+  The HUD switches those off for its own calls, and strips terminal control
+  sequences from any text it prints. If a repo filter cannot be switched off, only the
+  branch is shown.
+
 ---
 
 ## Requirements
 
 - Claude Code v1.0.80+
 - Node.js 18+ or Bun
+- git 2.26+ for the dirty marker and file stats (older versions show the branch only)
 
 ---
 

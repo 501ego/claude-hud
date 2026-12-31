@@ -1,7 +1,31 @@
+// src/utils/sanitize.ts
+var STRING_SEQUENCE = /(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)/g;
+var CSI_SEQUENCE = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
+var SHORT_ESCAPE = /\x1b[ -/]*[0-~]/g;
+var WHITESPACE_CONTROL = /[\t\n\v\f\r\x85\u2028\u2029]+/g;
+var CONTROL = /[\x00-\x1f\x7f-\x9f]/g;
+var BIDI_CONTROL = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+var NEEDS_CLEANING = /[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+function sanitizeText(text) {
+  if (!NEEDS_CLEANING.test(text)) return text;
+  return text.replace(STRING_SEQUENCE, "").replace(CSI_SEQUENCE, "").replace(SHORT_ESCAPE, "").replace(WHITESPACE_CONTROL, " ").replace(CONTROL, "").replace(BIDI_CONTROL, "");
+}
+function sanitizeJson(value, rawKeys) {
+  if (typeof value === "string") return sanitizeText(value);
+  if (Array.isArray(value)) return value.map((item) => sanitizeJson(item, rawKeys));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, rawKeys.has(key) ? item : sanitizeJson(item, rawKeys)])
+    );
+  }
+  return value;
+}
+
 // src/stdin.ts
 var DEFAULT_FIRST_BYTE_TIMEOUT_MS = 250;
 var DEFAULT_IDLE_TIMEOUT_MS = 30;
 var DEFAULT_MAX_STDIN_BYTES = 256 * 1024;
+var PATH_KEYS = /* @__PURE__ */ new Set(["cwd", "transcript_path", "current_dir", "project_dir"]);
 async function readStdin(stream = process.stdin, options = {}) {
   if (stream.isTTY) {
     return null;
@@ -49,7 +73,7 @@ async function readStdin(stream = process.stdin, options = {}) {
         return null;
       }
       try {
-        return JSON.parse(trimmed);
+        return sanitizeJson(JSON.parse(trimmed), PATH_KEYS);
       } catch {
         return void 0;
       }
@@ -1408,6 +1432,7 @@ function matchAnsiAt(str, index) {
   const match = ANSI_ESCAPE_STICKY.exec(str);
   return match ? match[0] : null;
 }
+var ANSI_ESCAPE_GLOBAL = /(?:\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
 var GRAPHEME_SEGMENTER = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
 function splitAnsiTokens(str) {
   const tokens = [];
@@ -1522,7 +1547,21 @@ function truncateToWidth(str, maxWidth) {
   }
   const suffix = maxWidth >= 3 ? "..." : ".".repeat(maxWidth);
   const keep = Math.max(0, maxWidth - suffix.length);
-  return `${sliceVisible(str, keep)}${suffix}${RESET}`;
+  const kept = sliceVisible(str, keep);
+  return `${kept}${endsInsideLink(kept) ? LINK_CLOSE : ""}${suffix}${RESET}`;
+}
+var LINK_CLOSE = "\x1B]8;;\x1B\\";
+var LINK_SEQUENCE = /^\x1b\]8;[^;]*;([^\x07\x1b]*)/;
+function linkState(ansi) {
+  const match = LINK_SEQUENCE.exec(ansi);
+  return match ? match[1] !== "" : null;
+}
+function endsInsideLink(str) {
+  let open = false;
+  for (const [sequence] of str.matchAll(ANSI_ESCAPE_GLOBAL)) {
+    open = linkState(sequence) ?? open;
+  }
+  return open;
 }
 
 // src/subagent-line.ts

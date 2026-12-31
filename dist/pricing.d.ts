@@ -4,6 +4,8 @@ export interface PricingRate {
     outputPerMTok: number;
     cacheReadPerMTok: number;
     cacheWritePerMTok: number;
+    /** The real price depends on something the HUD cannot see: shown with "~$". */
+    approximate?: boolean;
 }
 export interface RateLookup {
     rate: PricingRate;
@@ -13,7 +15,8 @@ export interface RateLookup {
 export declare function lookupRateInfo(modelId: string): RateLookup;
 export declare function lookupRate(modelId: string): PricingRate;
 export declare function isRateKnown(modelId: string): boolean;
-export declare function estimateCostFromTokens(modelName: string, inputTokens: number, outputTokens: number, cacheReadTokens: number, cacheWriteTokens: number): number | null;
+/** `cacheWrite1hTokens` is the part of `cacheWriteTokens` written with the 1-hour TTL. */
+export declare function estimateCostFromTokens(modelName: string, inputTokens: number, outputTokens: number, cacheReadTokens: number, cacheWriteTokens: number, cacheWrite1hTokens?: number): number | null;
 export declare function estimateCost(stdin: StdinData): {
     cost: number | null;
     totalTokens: number;

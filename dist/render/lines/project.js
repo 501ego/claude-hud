@@ -2,11 +2,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getModelName, formatModelName, getProviderLabel } from '../../stdin.js';
+import { sanitizeText } from '../../utils/sanitize.js';
 import { git as gitColor, gitBranch as gitBranchColor, warning as warningColor, critical as criticalColor, label, model as modelColor, project as projectColor, red, green, yellow, dim, custom as customColor } from '../colors.js';
 function hyperlink(uri, text) {
     const esc = '\x1b';
     const st = '\\';
-    return `${esc}]8;;${uri}${esc}${st}${text}${esc}]8;;${esc}${st}`;
+    return `${esc}]8;;${sanitizeText(uri)}${esc}${st}${text}${esc}]8;;${esc}${st}`;
 }
 export function renderProjectLine(ctx) {
     const display = ctx.config?.display;
@@ -17,7 +18,7 @@ export function renderProjectLine(ctx) {
         const segments = ctx.stdin.cwd.split(/[/\\]/).filter(Boolean);
         const pathLevels = ctx.config?.pathLevels ?? 1;
         const projectPath = segments.length > 0 ? segments.slice(-pathLevels).join('/') : '/';
-        const coloredProject = projectColor(projectPath, colors);
+        const coloredProject = projectColor(sanitizeText(projectPath), colors);
         projectPart = hyperlink(pathToFileURL(ctx.stdin.cwd).href, coloredProject);
     }
     let gitPart = '';

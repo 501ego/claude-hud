@@ -960,7 +960,7 @@ test('countConfigs returns outputStyle with project local precedence', async () 
   }
 });
 
-test('countConfigs uses CLAUDE_CONFIG_DIR and matching .json sidecar for user scope', async () => {
+test('countConfigs uses CLAUDE_CONFIG_DIR and the .claude.json inside it for user scope', async () => {
   const homeDir = await mkdtemp(path.join(tmpdir(), 'claude-hud-home-'));
   const customConfigDir = path.join(homeDir, '.claude-2');
   const originalHome = process.env.HOME;
@@ -980,7 +980,7 @@ test('countConfigs uses CLAUDE_CONFIG_DIR and matching .json sidecar for user sc
     );
     await writeFile(path.join(homeDir, '.claude.json'), JSON.stringify({ disabledMcpServers: ['defaultA'] }), 'utf8');
 
-    // Custom config directory and sidecar should drive user-scope counts.
+    // The custom config directory and its state file should drive user-scope counts.
     await mkdir(customConfigDir, { recursive: true });
     await writeFile(path.join(customConfigDir, 'CLAUDE.md'), 'custom-global', 'utf8');
     await writeFile(
@@ -992,7 +992,7 @@ test('countConfigs uses CLAUDE_CONFIG_DIR and matching .json sidecar for user sc
       'utf8'
     );
     await writeFile(
-      `${customConfigDir}.json`,
+      path.join(customConfigDir, '.claude.json'),
       JSON.stringify({ disabledMcpServers: ['customA'] }),
       'utf8'
     );
@@ -1703,6 +1703,135 @@ test('countConfigs cache: works without cwd (user scope only)', async () => {
     assert.equal(second.mcpCount, 2);
   } finally {
     process.env.HOME = originalHome;
+    await rm(homeDir, { recursive: true, force: true });
+  }
+});
+
+// --- one response, one count ---
+
+function usageLine(id, output, extra = {}) {
+  return JSON.stringify({
+    type: 'assistant',
+    message: {
+      id,
+      model: 'claude-opus-5-6',
+      content: [],
+      usage: { input_tokens: 10, output_tokens: output, cache_creation_input_tokens: 100, cache_read_input_tokens: 5, ...extra },
+    },
+  });
+}
+
+async function withTranscript(lines, fn) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'claude-hud-'));
+  const file = path.join(dir, 'session.jsonl');
+  try {
+    await writeFile(file, lines.map((line) => `${line}\n`).join(''), 'utf8');
+    await fn(file);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test('a response logged over several lines is counted once', async () => {
+  const lines = [usageLine('m1', 20), usageLine('m1', 20), usageLine('m2', 1), usageLine('m1', 20), usageLine('m2', 7)];
+  await withTranscript(lines, async (file) => {
+    const { sessionTokens, modelUsage } = await parseTranscript(file);
+    // m2 grew from 1 to 7 output tokens between its two lines: the final value counts.
+    const expected = { inputTokens: 20, outputTokens: 27, cacheCreationTokens: 200, cacheReadTokens: 10 };
+    assert.deepEqual(sessionTokens, expected);
+    assert.deepEqual(modelUsage, { 'claude-opus-5-6': expected });
+  });
+});
+
+test('a response split across two incremental reads is still counted once', async () => {
+  await withTranscript([usageLine('m1', 20)], async (file) => {
+    await parseTranscript(file);
+    fs.appendFileSync(file, `${usageLine('m1', 20)}\n`);
+    assert.equal((await parseTranscript(file)).sessionTokens.outputTokens, 20);
+  });
+});
+
+test('advisor usage inside a repeated response is counted once', async () => {
+  const iterations = [{ type: 'advisor_message', model: 'claude-fable-5-2', input_tokens: 3, output_tokens: 4 }];
+  await withTranscript([usageLine('m1', 20, { iterations }), usageLine('m1', 20, { iterations })], async (file) => {
+    const { sessionTokens, modelUsage } = await parseTranscript(file);
+    assert.equal(sessionTokens.outputTokens, 24);
+    assert.equal(modelUsage['claude-fable-5-2'].outputTokens, 4);
+  });
+});
+
+test('1-hour cache writes are kept apart', async () => {
+  const usage = { cache_creation: { ephemeral_5m_input_tokens: 40, ephemeral_1h_input_tokens: 60 } };
+  await withTranscript([usageLine('m1', 20, usage), usageLine('m1', 20, usage)], async (file) => {
+    const { sessionTokens } = await parseTranscript(file);
+    assert.equal(sessionTokens.cacheCreationTokens, 100);
+    assert.equal(sessionTokens.cacheCreation1hTokens, 60);
+  });
+});
+
+test('messages Claude Code writes itself are not a model', async () => {
+  const synthetic = JSON.stringify({ type: 'assistant', message: { id: 's', model: '<synthetic>', content: [], usage: { input_tokens: 0, output_tokens: 0 } } });
+  await withTranscript([usageLine('m1', 20), synthetic], async (file) => {
+    assert.deepEqual(Object.keys((await parseTranscript(file)).modelUsage), ['claude-opus-5-6']);
+  });
+});
+
+test('a replayed request does not reopen a finished tool', async () => {
+  const toolUse = { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } };
+  const lines = [
+    { type: 'assistant', timestamp: '2026-01-01T00:00:00Z', message: { content: [toolUse] } },
+    { type: 'user', timestamp: '2026-01-01T00:00:01Z', message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] } },
+    { type: 'api-request-blob', timestamp: '2026-01-01T00:00:02Z', message: { content: [toolUse] } },
+  ].map((line) => JSON.stringify(line));
+  await withTranscript(lines, async (file) => {
+    assert.deepEqual((await parseTranscript(file)).tools.map((t) => t.status), ['completed']);
+  });
+});
+
+test('a deleted task disappears without shifting the others', async () => {
+  const use = (id, name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const lines = [
+    use('a', 'TaskCreate', { subject: 'one' }),
+    use('b', 'TaskCreate', { subject: 'two' }),
+    use('c', 'TaskCreate', { subject: 'three' }),
+    use('d', 'TaskUpdate', { taskId: '1', status: 'deleted' }),
+  ];
+  await withTranscript(lines, async (file) => {
+    assert.deepEqual((await parseTranscript(file)).todos.map((t) => t.content), ['two', 'three']);
+    // Later updates, read incrementally, still find their task by number.
+    fs.appendFileSync(file, `${use('e', 'TaskUpdate', { taskId: '3', status: 'completed' })}\n`);
+    assert.deepEqual((await parseTranscript(file)).todos, [
+      { content: 'two', status: 'pending' },
+      { content: 'three', status: 'completed' },
+    ]);
+  });
+});
+
+test('countConfigs follows symlinked rules, survives loops and notices repaired links', { skip: process.platform === 'win32' }, async () => {
+  const homeDir = await mkdtemp(path.join(tmpdir(), 'claude-hud-home-'));
+  const originalHome = process.env.HOME;
+  const originalConfigDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.HOME = homeDir;
+  delete process.env.CLAUDE_CONFIG_DIR;
+  try {
+    const rules = path.join(homeDir, '.claude', 'rules');
+    const shared = path.join(homeDir, 'shared');
+    await mkdir(rules, { recursive: true });
+    await mkdir(shared);
+    await writeFile(path.join(rules, 'own.md'), '#');
+    await writeFile(path.join(shared, 'team.md'), '#');
+    await writeFile(path.join(homeDir, 'single.md'), '#');
+    fs.symlinkSync(path.join(homeDir, 'single.md'), path.join(rules, 'single.md'));
+    fs.symlinkSync(shared, path.join(rules, 'shared'));
+    fs.symlinkSync(rules, path.join(shared, 'loop'));
+    fs.symlinkSync(path.join(homeDir, 'later.md'), path.join(rules, 'broken.md'));
+
+    assert.equal((await countConfigs()).rulesCount, 3);
+    await writeFile(path.join(homeDir, 'later.md'), '#');
+    assert.equal((await countConfigs()).rulesCount, 4);
+  } finally {
+    restoreEnvVar('HOME', originalHome);
+    restoreEnvVar('CLAUDE_CONFIG_DIR', originalConfigDir);
     await rm(homeDir, { recursive: true, force: true });
   }
 });

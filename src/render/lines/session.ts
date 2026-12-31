@@ -80,7 +80,7 @@ export function renderSessionStatsLine(ctx: RenderContext): string | null {
     for (const id of ids) {
       const st = usage[id];
       totalTokens += st.inputTokens + st.outputTokens;
-      const cost = estimateCostFromTokens(id, st.inputTokens, st.outputTokens, st.cacheReadTokens, st.cacheCreationTokens);
+      const cost = estimateCostFromTokens(id, st.inputTokens, st.outputTokens, st.cacheReadTokens, st.cacheCreationTokens, st.cacheCreation1hTokens);
       if (cost !== null) {
         totalCost += cost;
         costKnown = true;

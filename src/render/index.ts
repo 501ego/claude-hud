@@ -182,25 +182,50 @@ export function truncateToWidth(str: string, maxWidth: number): string {
 
   const suffix = maxWidth >= 3 ? '...' : '.'.repeat(maxWidth);
   const keep = Math.max(0, maxWidth - suffix.length);
-  return `${sliceVisible(str, keep)}${suffix}${RESET}`;
+  const kept = sliceVisible(str, keep);
+  // Cutting inside a link drops its closing sequence: without it, everything
+  // printed after the HUD would stay part of the link.
+  return `${kept}${endsInsideLink(kept) ? LINK_CLOSE : ''}${suffix}${RESET}`;
+}
+
+const LINK_CLOSE = '\x1b]8;;\x1b\\';
+const LINK_SEQUENCE = /^\x1b\]8;[^;]*;([^\x07\x1b]*)/;
+
+/** true: this escape opens a link; false: it closes one; null: it is not a link. */
+function linkState(ansi: string): boolean | null {
+  const match = LINK_SEQUENCE.exec(ansi);
+  return match ? match[1] !== '' : null;
+}
+
+function endsInsideLink(str: string): boolean {
+  let open = false;
+  for (const [sequence] of str.matchAll(ANSI_ESCAPE_GLOBAL)) {
+    open = linkState(sequence) ?? open;
+  }
+  return open;
 }
 
 function splitLineBySeparators(line: string): { segments: string[]; separators: string[] } {
   const segments: string[] = [];
   const separators: string[] = [];
   let currentStart = 0;
+  let insideLink = false;
   let i = 0;
 
   while (i < line.length) {
     const ansiMatch = matchAnsiAt(line, i);
     if (ansiMatch) {
+      insideLink = linkState(ansiMatch) ?? insideLink;
       i += ansiMatch.length;
       continue;
     }
 
-    const separator = line.startsWith(' | ', i)
-      ? ' | '
-      : (line.startsWith(' │ ', i) ? ' │ ' : null);
+    // A " | " inside a link is part of a name; breaking there would split the link.
+    let separator: string | null = null;
+    if (!insideLink) {
+      if (line.startsWith(' | ', i)) separator = ' | ';
+      else if (line.startsWith(' │ ', i)) separator = ' │ ';
+    }
 
     if (separator) {
       segments.push(line.slice(currentStart, i));

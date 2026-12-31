@@ -28,6 +28,9 @@ function listDir(dir: string): string[] {
  * Opportunistic cleanup: cache files accumulate one hashed file per
  * session/cwd forever. At most once per hour, delete files untouched for
  * more than a week. Cheap and entirely best-effort.
+ *
+ * It also keeps the folder private to the user: the caches hold pieces of
+ * commands and task titles taken from transcripts, which are private too.
  */
 export function sweepStaleCaches(): void {
   try {
@@ -42,6 +45,7 @@ export function sweepStaleCaches(): void {
     }
 
     fs.mkdirSync(dir, { recursive: true });
+    fs.chmodSync(dir, 0o700);
     fs.writeFileSync(marker, new Date(now).toISOString(), 'utf8');
 
     for (const sub of CACHE_DIRS) {

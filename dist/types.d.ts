@@ -133,6 +133,8 @@ export interface SessionTokenUsage {
     inputTokens: number;
     outputTokens: number;
     cacheCreationTokens: number;
+    /** Part of cacheCreationTokens written with the 1-hour TTL, which costs more. Absent when none. */
+    cacheCreation1hTokens?: number;
     cacheReadTokens: number;
 }
 export interface TranscriptData {
