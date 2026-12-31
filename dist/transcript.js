@@ -8,7 +8,8 @@ import { sanitizeOptional, sanitizeText } from './utils/sanitize.js';
 // v4: agent model comes from toolUseResult.resolvedModel; alias map removed.
 // v5: async agents complete on their <task-notification>, not on launch.
 // v6: usage counted once per response, 1h cache writes, deleted tasks, clean text.
-const CACHE_VERSION = 6;
+// v7: MCP servers that failed to connect.
+const CACHE_VERSION = 7;
 const TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 const NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 const NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
@@ -95,6 +96,7 @@ function serializeTranscriptData(data) {
         sessionName: data.sessionName,
         sessionTokens: data.sessionTokens,
         modelUsage: data.modelUsage,
+        failedMcpServers: data.failedMcpServers,
     };
 }
 function deserializeTranscriptData(data) {
@@ -106,6 +108,7 @@ function deserializeTranscriptData(data) {
         sessionName: data.sessionName,
         sessionTokens: normalizeSessionTokens(data.sessionTokens),
         modelUsage: data.modelUsage,
+        ...(data.failedMcpServers ? { failedMcpServers: data.failedMcpServers } : {}),
     };
 }
 function createParseState() {
@@ -122,6 +125,7 @@ function createParseState() {
         },
         modelUsage: {},
         recentUsage: new Map(),
+        failedMcpServers: [],
     };
 }
 function serializeParseState(state) {
@@ -138,6 +142,7 @@ function serializeParseState(state) {
         sessionTokens: state.sessionTokens,
         modelUsage: state.modelUsage,
         recentUsage: [...state.recentUsage.entries()],
+        failedMcpServers: state.failedMcpServers,
     };
 }
 function deserializeParseState(raw) {
@@ -177,6 +182,9 @@ function deserializeParseState(raw) {
         }
         if (Array.isArray(raw.recentUsage)) {
             state.recentUsage = new Map(raw.recentUsage);
+        }
+        if (Array.isArray(raw.failedMcpServers)) {
+            state.failedMcpServers = raw.failedMcpServers;
         }
         return state;
     }
@@ -258,6 +266,7 @@ function deriveResult(state) {
         sessionName: state.customTitle ?? state.latestSlug,
         sessionTokens: { ...state.sessionTokens },
         modelUsage: state.modelUsage,
+        ...(state.failedMcpServers.length > 0 ? { failedMcpServers: state.failedMcpServers } : {}),
     };
 }
 function isLiveTodo(todo) {
@@ -347,6 +356,11 @@ function processLine(line, state) {
     }
     if (entry.type === 'assistant' && entry.message) {
         countResponseUsage(entry.message, state);
+    }
+    if (Array.isArray(entry.attachment?.failedMcpServers)) {
+        state.failedMcpServers = entry.attachment.failedMcpServers
+            .map((server) => sanitizeOptional(server?.name)?.trim())
+            .filter((name) => Boolean(name));
     }
     if (line.includes('<task-notification>')) {
         applyTaskNotifications(entry, state);
@@ -554,6 +568,8 @@ function processEntry(entry, state) {
             if (tool) {
                 tool.status = block.is_error ? 'error' : 'completed';
                 tool.endTime = timestamp;
+                if (!block.is_error)
+                    clearRecoveredMcpServer(tool.name, state);
             }
             const agent = agentMap.get(block.tool_use_id);
             if (agent) {
@@ -582,6 +598,16 @@ function processEntry(entry, state) {
             }
         }
     }
+}
+/**
+ * A failed server is retried when one of its tools is called; an answer means it
+ * is back, before Claude Code logs its next list. An error says nothing either
+ * way: most are answers too ("not found"), which is why they never flag a server.
+ */
+function clearRecoveredMcpServer(toolName, state) {
+    if (state.failedMcpServers.length === 0 || !toolName.startsWith('mcp__'))
+        return;
+    state.failedMcpServers = state.failedMcpServers.filter((server) => !toolName.startsWith(`mcp__${server.replace(/[^a-zA-Z0-9_-]/g, '_')}__`));
 }
 function extractTarget(toolName, input) {
     if (!input)

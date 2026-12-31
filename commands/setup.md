@@ -290,7 +290,7 @@ Use AskUserQuestion:
 - options:
   - "Session details" — Session name, duration and lines changed
   - "Pull request badge" — Open PR / MR and its review state next to the branch
-  - "Gauges" — Effort level, prompt-cache state, autocompact marker and burn-rate sparkline
+  - "Gauges" — Effort level, prompt-cache state, autocompact marker, burn-rate sparkline, usage pace and MCP servers that failed to connect
   - "Fewer lines" — Hide the tools, agents, todos and environment lines
 
 **If user selects any options**, write `plugins/claude-hud/config.json` inside the Claude config directory (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}` on bash, `$env:CLAUDE_CONFIG_DIR` or `Join-Path $HOME ".claude"` on PowerShell). Create directories if needed:
@@ -299,7 +299,7 @@ Use AskUserQuestion:
 |-----------|------------|
 | Session details | `display.showSessionName: true, display.showDuration: true, display.showLinesChanged: true` |
 | Pull request badge | `display.showPr: true` |
-| Gauges | `display.showEffort: true, display.showCacheGlyph: true, display.showAutocompactMarker: true, display.showSparkline: true` |
+| Gauges | `display.showEffort: true, display.showCacheGlyph: true, display.showAutocompactMarker: true, display.showSparkline: true, display.showUsagePace: true, display.showMcpFailures: true` |
 | Fewer lines | `display.showTools: false, display.showAgents: false, display.showTodos: false, display.showConfigCounts: false` |
 | Other (free text to display) | `display.customLine: "<user's text>"` (max 80 chars) |
 

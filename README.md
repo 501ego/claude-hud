@@ -82,8 +82,17 @@ width, usage and context share the first line.
 ### With optional details enabled
 ```
 my-project main* #123 ✓ │ [Opus 5.6] high │ Context █████░░░┊░ 60% (90k/200k) ◑
+[5h] ⣿⣿⡇⠄⠄⠄⠄⠄ 33% ↺ 1h58m → 55% │ [wk] ⣿⣿⣿⠄⠄⠄⠄⠄ 40% ↺ 5d → 140%
 auth work │ 12m │ $0.42 · $2/h ▁▁▁▁ │ +120 -30
+2 CLAUDE.md │ 3 MCPs ⚠ github
 ```
+
+- `→ 140%` (`display.showUsagePace`): where the window ends up at its reset if
+  you keep your average pace. Dim below 90%, amber from 90%, red above 100%. It
+  waits for 10% of use and 10% of the window. The weekly window then also shows
+  below its threshold when it is heading to 90% or more.
+- `⚠ github` (`display.showMcpFailures`): MCP servers Claude Code could not
+  connect to. A tool that answers with an error does not count as a failure.
 
 ### HUD Pet (optional)
 
@@ -174,6 +183,7 @@ Or edit `~/.claude/plugins/claude-hud/config.json` directly (under `$CLAUDE_CONF
 | `display.usageThreshold` | 0-100 | 0 | Below it, the 5-hour window shrinks to `5h 33%`; the compact layout hides usage instead |
 | `display.sevenDayThreshold` | 0-100 | 80 | Show the 7-day window from this percent |
 | `display.showUsageForecast` | boolean | true | `limit in ~Xm` when the 5-hour quota is projected to run out before it resets (expanded only) |
+| `display.showUsagePace` | boolean | false | `→ 140%`: percent each window reaches at its reset at the current average pace |
 
 **Session**
 
@@ -196,6 +206,7 @@ Or edit `~/.claude/plugins/claude-hud/config.json` directly (under `$CLAUDE_CONF
 | `display.showTodos` | boolean | true | Todos progress line |
 | `display.showConfigCounts` | boolean | true | CLAUDE.md, rules, MCPs, hooks counts |
 | `display.environmentThreshold` | 0-100 | 0 | Hide those counts while their total is below this |
+| `display.showMcpFailures` | boolean | false | Name the MCP servers that failed to connect, even with the counts hidden |
 | `display.showOutputStyle` | boolean | false | Active output style (expanded only) |
 | `display.showMemoryUsage` | boolean | false | System RAM usage (expanded only) |
 

@@ -107,6 +107,10 @@ export interface HudConfig {
         contextBarFrom: number;
         showCompactEta: boolean;
         showUsageForecast: boolean;
+        /** Where each quota window ends up at its reset if usage keeps its average pace */
+        showUsagePace: boolean;
+        /** MCP servers Claude Code could not connect to, by name */
+        showMcpFailures: boolean;
     };
     colors: HudColorOverrides;
 }

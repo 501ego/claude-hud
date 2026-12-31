@@ -233,7 +233,9 @@ var DEFAULT_CONFIG = {
     showPr: false,
     contextBarFrom: 0,
     showCompactEta: false,
-    showUsageForecast: true
+    showUsageForecast: true,
+    showUsagePace: false,
+    showMcpFailures: false
   },
   colors: {
     context: "#f4a7b9",
@@ -380,7 +382,9 @@ function mergeConfig(userConfig) {
     showPr: typeof migrated.display?.showPr === "boolean" ? migrated.display.showPr : DEFAULT_CONFIG.display.showPr,
     contextBarFrom: validateThreshold(migrated.display?.contextBarFrom, DEFAULT_CONFIG.display.contextBarFrom),
     showCompactEta: typeof migrated.display?.showCompactEta === "boolean" ? migrated.display.showCompactEta : DEFAULT_CONFIG.display.showCompactEta,
-    showUsageForecast: typeof migrated.display?.showUsageForecast === "boolean" ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast
+    showUsageForecast: typeof migrated.display?.showUsageForecast === "boolean" ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast,
+    showUsagePace: typeof migrated.display?.showUsagePace === "boolean" ? migrated.display.showUsagePace : DEFAULT_CONFIG.display.showUsagePace,
+    showMcpFailures: typeof migrated.display?.showMcpFailures === "boolean" ? migrated.display.showMcpFailures : DEFAULT_CONFIG.display.showMcpFailures
   };
   const colors = {
     context: validateColorValue(migrated.colors?.context) ? migrated.colors.context : DEFAULT_CONFIG.colors.context,
@@ -529,6 +533,9 @@ function formatDurationMs(ms) {
   const hours = Math.floor(mins / 60);
   return `${hours}h${mins % 60}m`;
 }
+var HOUR_MS = 60 * 60 * 1e3;
+var FIVE_HOUR_WINDOW_MS = 5 * HOUR_MS;
+var SEVEN_DAY_WINDOW_MS = 7 * 24 * HOUR_MS;
 
 // src/render/session-line.ts
 var DEBUG = process.env.DEBUG?.includes("claude-hud") || process.env.DEBUG === "*";

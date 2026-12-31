@@ -6,7 +6,10 @@ import { critical, label } from "../colors.js";
 /** Other sessions draw on the same quota; worth saying from two upward. */
 const MIN_SESSIONS_SHOWN = 2;
 import { getAdaptiveBarWidth } from "../../utils/terminal.js";
-import { formatResetTime, formatUsagePercent, formatUsageWindowPart } from "../format.js";
+import {
+  formatPace, formatResetTime, formatUsagePercent, formatUsageWindowPart, projectWindowPercent,
+  FIVE_HOUR_WINDOW_MS, SEVEN_DAY_WINDOW_MS, PACE_WARNING_PERCENT,
+} from "../format.js";
 
 export function renderUsageLine(ctx: RenderContext): string | null {
   const quota = renderQuotaWindows(ctx);
@@ -58,8 +61,17 @@ function renderQuotaWindows(ctx: RenderContext): string | null {
   const sevenDay = ctx.usageData.sevenDay;
   // Each window has its own bar: 5h shows from usageThreshold, weekly from sevenDayThreshold.
   const showFiveHour = fiveHour !== null && fiveHour >= (display?.usageThreshold ?? 0);
+  const { fiveHourResetAt, sevenDayResetAt } = ctx.usageData;
+  const showPace = display?.showUsagePace === true;
+  const fiveHourPace = showPace ? projectWindowPercent(fiveHour, fiveHourResetAt, FIVE_HOUR_WINDOW_MS) : null;
+  const sevenDayPace = showPace ? projectWindowPercent(sevenDay, sevenDayResetAt, SEVEN_DAY_WINDOW_MS) : null;
   // Without a 5h window the weekly one is the only quota signal, so it always shows.
-  const showSevenDay = sevenDay !== null && (fiveHour === null || sevenDay >= (display?.sevenDayThreshold ?? 80));
+  // On pace to run out it shows below its threshold too: there is still time to act.
+  const showSevenDay = sevenDay !== null && (
+    fiveHour === null
+    || sevenDay >= (display?.sevenDayThreshold ?? 80)
+    || (sevenDayPace ?? 0) >= PACE_WARNING_PERCENT
+  );
 
   const usageBarEnabled = display?.usageBarEnabled ?? true;
   const barWidth = Math.min(getAdaptiveBarWidth(ctx.terminalWidth), 8);
@@ -68,11 +80,11 @@ function renderQuotaWindows(ctx: RenderContext): string | null {
 
   const parts: string[] = [];
   if (showFiveHour) {
-    parts.push(windowPart("[5h]", fiveHour, ctx.usageData.fiveHourResetAt));
+    parts.push(windowPart("[5h]", fiveHour, fiveHourResetAt) + formatPace(fiveHourPace, colors));
   } else if (fiveHour !== null) {
     // Below its threshold the 5h window stays readable, just without bar and reset.
-    parts.push(`${label("5h", colors)} ${formatUsagePercent(fiveHour, colors)}`);
+    parts.push(`${label("5h", colors)} ${formatUsagePercent(fiveHour, colors)}${formatPace(fiveHourPace, colors)}`);
   }
-  if (showSevenDay) parts.push(windowPart("[wk]", sevenDay, ctx.usageData.sevenDayResetAt));
+  if (showSevenDay) parts.push(windowPart("[wk]", sevenDay, sevenDayResetAt) + formatPace(sevenDayPace, colors));
   return parts.length > 0 ? parts.join(" \u2502 ") : null;
 }

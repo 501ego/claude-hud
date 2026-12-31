@@ -346,7 +346,7 @@ function getHudPluginDir(homeDir) {
 }
 
 // src/transcript.ts
-var CACHE_VERSION = 6;
+var CACHE_VERSION = 7;
 var TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 var NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 var NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
@@ -429,7 +429,8 @@ function serializeTranscriptData(data) {
     sessionStart: data.sessionStart?.toISOString(),
     sessionName: data.sessionName,
     sessionTokens: data.sessionTokens,
-    modelUsage: data.modelUsage
+    modelUsage: data.modelUsage,
+    failedMcpServers: data.failedMcpServers
   };
 }
 function deserializeTranscriptData(data) {
@@ -440,7 +441,8 @@ function deserializeTranscriptData(data) {
     sessionStart: data.sessionStart ? new Date(data.sessionStart) : void 0,
     sessionName: data.sessionName,
     sessionTokens: normalizeSessionTokens(data.sessionTokens),
-    modelUsage: data.modelUsage
+    modelUsage: data.modelUsage,
+    ...data.failedMcpServers ? { failedMcpServers: data.failedMcpServers } : {}
   };
 }
 function createParseState() {
@@ -456,7 +458,8 @@ function createParseState() {
       cacheReadTokens: 0
     },
     modelUsage: {},
-    recentUsage: /* @__PURE__ */ new Map()
+    recentUsage: /* @__PURE__ */ new Map(),
+    failedMcpServers: []
   };
 }
 function serializeParseState(state) {
@@ -472,7 +475,8 @@ function serializeParseState(state) {
     sessionStart: state.sessionStart?.toISOString(),
     sessionTokens: state.sessionTokens,
     modelUsage: state.modelUsage,
-    recentUsage: [...state.recentUsage.entries()]
+    recentUsage: [...state.recentUsage.entries()],
+    failedMcpServers: state.failedMcpServers
   };
 }
 function deserializeParseState(raw) {
@@ -512,6 +516,9 @@ function deserializeParseState(raw) {
     }
     if (Array.isArray(raw.recentUsage)) {
       state.recentUsage = new Map(raw.recentUsage);
+    }
+    if (Array.isArray(raw.failedMcpServers)) {
+      state.failedMcpServers = raw.failedMcpServers;
     }
     return state;
   } catch {
@@ -579,7 +586,8 @@ function deriveResult(state) {
     sessionStart: state.sessionStart,
     sessionName: state.customTitle ?? state.latestSlug,
     sessionTokens: { ...state.sessionTokens },
-    modelUsage: state.modelUsage
+    modelUsage: state.modelUsage,
+    ...state.failedMcpServers.length > 0 ? { failedMcpServers: state.failedMcpServers } : {}
   };
 }
 function isLiveTodo(todo) {
@@ -659,6 +667,9 @@ function processLine(line, state) {
   }
   if (entry.type === "assistant" && entry.message) {
     countResponseUsage(entry.message, state);
+  }
+  if (Array.isArray(entry.attachment?.failedMcpServers)) {
+    state.failedMcpServers = entry.attachment.failedMcpServers.map((server) => sanitizeOptional(server?.name)?.trim()).filter((name) => Boolean(name));
   }
   if (line.includes("<task-notification>")) {
     applyTaskNotifications(entry, state);
@@ -837,6 +848,7 @@ function processEntry(entry, state) {
       if (tool) {
         tool.status = block.is_error ? "error" : "completed";
         tool.endTime = timestamp;
+        if (!block.is_error) clearRecoveredMcpServer(tool.name, state);
       }
       const agent = agentMap.get(block.tool_use_id);
       if (agent) {
@@ -859,6 +871,12 @@ function processEntry(entry, state) {
       }
     }
   }
+}
+function clearRecoveredMcpServer(toolName, state) {
+  if (state.failedMcpServers.length === 0 || !toolName.startsWith("mcp__")) return;
+  state.failedMcpServers = state.failedMcpServers.filter(
+    (server) => !toolName.startsWith(`mcp__${server.replace(/[^a-zA-Z0-9_-]/g, "_")}__`)
+  );
 }
 function extractTarget(toolName, input) {
   if (!input) return void 0;
@@ -984,7 +1002,9 @@ var DEFAULT_CONFIG = {
     showPr: false,
     contextBarFrom: 0,
     showCompactEta: false,
-    showUsageForecast: true
+    showUsageForecast: true,
+    showUsagePace: false,
+    showMcpFailures: false
   },
   colors: {
     context: "#f4a7b9",
@@ -1131,7 +1151,9 @@ function mergeConfig(userConfig) {
     showPr: typeof migrated.display?.showPr === "boolean" ? migrated.display.showPr : DEFAULT_CONFIG.display.showPr,
     contextBarFrom: validateThreshold(migrated.display?.contextBarFrom, DEFAULT_CONFIG.display.contextBarFrom),
     showCompactEta: typeof migrated.display?.showCompactEta === "boolean" ? migrated.display.showCompactEta : DEFAULT_CONFIG.display.showCompactEta,
-    showUsageForecast: typeof migrated.display?.showUsageForecast === "boolean" ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast
+    showUsageForecast: typeof migrated.display?.showUsageForecast === "boolean" ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast,
+    showUsagePace: typeof migrated.display?.showUsagePace === "boolean" ? migrated.display.showUsagePace : DEFAULT_CONFIG.display.showUsagePace,
+    showMcpFailures: typeof migrated.display?.showMcpFailures === "boolean" ? migrated.display.showMcpFailures : DEFAULT_CONFIG.display.showMcpFailures
   };
   const colors = {
     context: validateColorValue(migrated.colors?.context) ? migrated.colors.context : DEFAULT_CONFIG.colors.context,
@@ -1564,6 +1586,40 @@ function formatUsageWindowPart({
   }
   return `${styledLabel} ${usageDisplay}${resetGlyph}`;
 }
+var HOUR_MS = 60 * 60 * 1e3;
+var FIVE_HOUR_WINDOW_MS = 5 * HOUR_MS;
+var SEVEN_DAY_WINDOW_MS = 7 * 24 * HOUR_MS;
+var PACE_MIN_PERCENT = 10;
+var PACE_MIN_ELAPSED_RATIO = 0.1;
+var PACE_WARNING_PERCENT = 90;
+var PACE_LIMIT_PERCENT = 100;
+var PACE_MAX_SHOWN = 200;
+function projectWindowPercent(percent, resetAt, windowMs, now = Date.now()) {
+  if (percent === null || percent < PACE_MIN_PERCENT || !resetAt) return null;
+  const remainingMs = resetAt.getTime() - now;
+  const elapsedRatio = 1 - remainingMs / windowMs;
+  if (remainingMs <= 0 || elapsedRatio < PACE_MIN_ELAPSED_RATIO) return null;
+  return Math.round(percent / elapsedRatio);
+}
+function formatPace(projected, colors) {
+  if (projected === null) return "";
+  const text = `\u2192 ${projected > PACE_MAX_SHOWN ? `${PACE_MAX_SHOWN}%+` : `${projected}%`}`;
+  if (projected > PACE_LIMIT_PERCENT) return ` ${critical(text, colors)}`;
+  if (projected >= PACE_WARNING_PERCENT) return ` ${warning(text, colors)}`;
+  return ` ${dim(text)}`;
+}
+var MAX_FAILED_MCP_SHOWN = 2;
+var MAX_MCP_NAME = 20;
+function formatMcpFailures(ctx, prefixed) {
+  const failed = ctx.config?.display?.showMcpFailures === true ? ctx.transcript.failedMcpServers ?? [] : [];
+  if (failed.length === 0) return "";
+  const names = failed.slice(0, MAX_FAILED_MCP_SHOWN).map((server) => {
+    const name = server.replace(/^claude\.ai /, "");
+    return name.length > MAX_MCP_NAME ? `${name.slice(0, MAX_MCP_NAME - 1)}\u2026` : name;
+  });
+  const hidden = failed.length - names.length;
+  return critical(`\u26A0 ${prefixed ? "MCP " : ""}${names.join(", ")}${hidden > 0 ? ` +${hidden}` : ""}`, ctx.config?.colors);
+}
 
 // src/render/lines/project.ts
 import * as fs5 from "node:fs";
@@ -1820,15 +1876,24 @@ function renderSessionLine(ctx) {
       }
     }
   }
+  let mcpCountShown = false;
   if (display?.showConfigCounts !== false) {
     const totalCounts = ctx.claudeMdCount + ctx.rulesCount + ctx.mcpCount + ctx.hooksCount;
     const envThreshold = display?.environmentThreshold ?? 0;
     if (totalCounts > 0 && totalCounts >= envThreshold) {
       if (ctx.claudeMdCount > 0) parts.push(label(`${ctx.claudeMdCount} CLAUDE.md`, colors));
       if (ctx.rulesCount > 0) parts.push(label(`${ctx.rulesCount} rules`, colors));
-      if (ctx.mcpCount > 0) parts.push(label(`${ctx.mcpCount} MCPs`, colors));
+      if (ctx.mcpCount > 0) {
+        const failures = formatMcpFailures(ctx, false);
+        parts.push(label(`${ctx.mcpCount} MCPs`, colors) + (failures ? ` ${failures}` : ""));
+        mcpCountShown = true;
+      }
       if (ctx.hooksCount > 0) parts.push(label(`${ctx.hooksCount} hooks`, colors));
     }
+  }
+  if (!mcpCountShown) {
+    const failures = formatMcpFailures(ctx, true);
+    if (failures) parts.push(failures);
   }
   if (display?.showUsage !== false && ctx.usageData && !providerLabel) {
     if (isLimitReached(ctx.usageData)) {
@@ -1842,6 +1907,9 @@ function renderSessionLine(ctx) {
       const showQuotaWindows = fiveHour !== null || sevenDay !== null || !ctx.usageData.spend;
       if (showQuotaWindows && effectiveUsage >= usageThreshold) {
         const usageBarEnabled = display?.usageBarEnabled ?? true;
+        const showPace = display?.showUsagePace === true;
+        const fiveHourPace = showPace ? projectWindowPercent(fiveHour, ctx.usageData.fiveHourResetAt, FIVE_HOUR_WINDOW_MS) : null;
+        const sevenDayPace = showPace ? projectWindowPercent(sevenDay, ctx.usageData.sevenDayResetAt, SEVEN_DAY_WINDOW_MS) : null;
         if (fiveHour === null && sevenDay !== null) {
           parts.push(formatUsageWindowPart({
             label: "Weekly",
@@ -1851,7 +1919,7 @@ function renderSessionLine(ctx) {
             usageBarEnabled,
             barWidth,
             forceLabel: true
-          }));
+          }) + formatPace(sevenDayPace, colors));
         } else {
           const fiveHourPart = formatUsageWindowPart({
             label: "5h",
@@ -1860,9 +1928,9 @@ function renderSessionLine(ctx) {
             colors,
             usageBarEnabled,
             barWidth
-          });
+          }) + formatPace(fiveHourPace, colors);
           const sevenDayThreshold = display?.sevenDayThreshold ?? 80;
-          if (sevenDay !== null && sevenDay >= sevenDayThreshold) {
+          if (sevenDay !== null && (sevenDay >= sevenDayThreshold || (sevenDayPace ?? 0) >= PACE_WARNING_PERCENT)) {
             const sevenDayPart = formatUsageWindowPart({
               label: "Weekly",
               percent: sevenDay,
@@ -1871,7 +1939,7 @@ function renderSessionLine(ctx) {
               usageBarEnabled,
               barWidth,
               forceLabel: true
-            });
+            }) + formatPace(sevenDayPace, colors);
             parts.push(`${label("Usage", colors)} ${fiveHourPart}`);
             parts.push(sevenDayPart);
           } else {
@@ -2124,28 +2192,36 @@ function renderEnvironmentLine(ctx) {
   const threshold = display?.environmentThreshold ?? 0;
   const showCounts = display?.showConfigCounts !== false;
   const showOutputStyle = display?.showOutputStyle === true;
+  const colors = ctx.config?.colors;
   const parts = [];
+  let mcpCountShown = false;
   if (showCounts && totalCounts >= threshold && totalCounts > 0) {
     if (ctx.claudeMdCount > 0) {
-      parts.push(`${ctx.claudeMdCount} CLAUDE.md`);
+      parts.push(label(`${ctx.claudeMdCount} CLAUDE.md`, colors));
     }
     if (ctx.rulesCount > 0) {
-      parts.push(`${ctx.rulesCount} rules`);
+      parts.push(label(`${ctx.rulesCount} rules`, colors));
     }
     if (ctx.mcpCount > 0) {
-      parts.push(`${ctx.mcpCount} MCPs`);
+      const failures = formatMcpFailures(ctx, false);
+      parts.push(label(`${ctx.mcpCount} MCPs`, colors) + (failures ? ` ${failures}` : ""));
+      mcpCountShown = true;
     }
     if (ctx.hooksCount > 0) {
-      parts.push(`${ctx.hooksCount} hooks`);
+      parts.push(label(`${ctx.hooksCount} hooks`, colors));
     }
   }
   if (showOutputStyle && ctx.outputStyle) {
-    parts.push(`style: ${ctx.outputStyle}`);
+    parts.push(label(`style: ${ctx.outputStyle}`, colors));
+  }
+  if (!mcpCountShown) {
+    const failures = formatMcpFailures(ctx, true);
+    if (failures) parts.push(failures);
   }
   if (parts.length === 0) {
     return null;
   }
-  return label(parts.join(" \u2502 "), ctx.config?.colors);
+  return parts.join(label(" \u2502 ", colors));
 }
 
 // src/render/lines/usage.ts
@@ -2186,17 +2262,21 @@ function renderQuotaWindows(ctx) {
   const fiveHour = ctx.usageData.fiveHour;
   const sevenDay = ctx.usageData.sevenDay;
   const showFiveHour = fiveHour !== null && fiveHour >= (display?.usageThreshold ?? 0);
-  const showSevenDay = sevenDay !== null && (fiveHour === null || sevenDay >= (display?.sevenDayThreshold ?? 80));
+  const { fiveHourResetAt, sevenDayResetAt } = ctx.usageData;
+  const showPace = display?.showUsagePace === true;
+  const fiveHourPace = showPace ? projectWindowPercent(fiveHour, fiveHourResetAt, FIVE_HOUR_WINDOW_MS) : null;
+  const sevenDayPace = showPace ? projectWindowPercent(sevenDay, sevenDayResetAt, SEVEN_DAY_WINDOW_MS) : null;
+  const showSevenDay = sevenDay !== null && (fiveHour === null || sevenDay >= (display?.sevenDayThreshold ?? 80) || (sevenDayPace ?? 0) >= PACE_WARNING_PERCENT);
   const usageBarEnabled = display?.usageBarEnabled ?? true;
   const barWidth = Math.min(getAdaptiveBarWidth(ctx.terminalWidth), 8);
   const windowPart = (label2, percent, resetAt) => formatUsageWindowPart({ label: label2, percent, resetAt, colors, usageBarEnabled, barWidth, forceLabel: true });
   const parts = [];
   if (showFiveHour) {
-    parts.push(windowPart("[5h]", fiveHour, ctx.usageData.fiveHourResetAt));
+    parts.push(windowPart("[5h]", fiveHour, fiveHourResetAt) + formatPace(fiveHourPace, colors));
   } else if (fiveHour !== null) {
-    parts.push(`${label("5h", colors)} ${formatUsagePercent(fiveHour, colors)}`);
+    parts.push(`${label("5h", colors)} ${formatUsagePercent(fiveHour, colors)}${formatPace(fiveHourPace, colors)}`);
   }
-  if (showSevenDay) parts.push(windowPart("[wk]", sevenDay, ctx.usageData.sevenDayResetAt));
+  if (showSevenDay) parts.push(windowPart("[wk]", sevenDay, sevenDayResetAt) + formatPace(sevenDayPace, colors));
   return parts.length > 0 ? parts.join(" \u2502 ") : null;
 }
 

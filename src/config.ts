@@ -138,6 +138,10 @@ export interface HudConfig {
     contextBarFrom: number;
     showCompactEta: boolean;
     showUsageForecast: boolean;
+    /** Where each quota window ends up at its reset if usage keeps its average pace */
+    showUsagePace: boolean;
+    /** MCP servers Claude Code could not connect to, by name */
+    showMcpFailures: boolean;
   };
   colors: HudColorOverrides;
 }
@@ -200,6 +204,8 @@ export const DEFAULT_CONFIG: HudConfig = {
     contextBarFrom: 0,
     showCompactEta: false,
     showUsageForecast: true,
+    showUsagePace: false,
+    showMcpFailures: false,
   },
   colors: {
     context: '#f4a7b9',
@@ -439,6 +445,8 @@ export function mergeConfig(userConfig: Partial<HudConfig>): HudConfig {
     contextBarFrom: validateThreshold(migrated.display?.contextBarFrom, DEFAULT_CONFIG.display.contextBarFrom),
     showCompactEta: typeof migrated.display?.showCompactEta === 'boolean' ? migrated.display.showCompactEta : DEFAULT_CONFIG.display.showCompactEta,
     showUsageForecast: typeof migrated.display?.showUsageForecast === 'boolean' ? migrated.display.showUsageForecast : DEFAULT_CONFIG.display.showUsageForecast,
+    showUsagePace: typeof migrated.display?.showUsagePace === 'boolean' ? migrated.display.showUsagePace : DEFAULT_CONFIG.display.showUsagePace,
+    showMcpFailures: typeof migrated.display?.showMcpFailures === 'boolean' ? migrated.display.showMcpFailures : DEFAULT_CONFIG.display.showMcpFailures,
   };
 
   const colors = {

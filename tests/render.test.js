@@ -15,6 +15,7 @@ import { renderIdentityLine } from '../dist/render/lines/identity.js';
 import { renderEnvironmentLine } from '../dist/render/lines/environment.js';
 import { renderSessionStatsLine } from '../dist/render/lines/session.js';
 import { getContextColor, getQuotaColor } from '../dist/render/colors.js';
+import { projectWindowPercent } from '../dist/render/format.js';
 
 function stripAnsi(str) {
   // eslint-disable-next-line no-control-regex
@@ -545,7 +546,10 @@ test('label color overrides apply across shared secondary text surfaces', () => 
   assert.ok(renderIdentityLine(ctx).includes(`${expected}Context\x1b[0m`));
   // Cost/tokens moved to the session element; its "Session" label uses the label color surface.
   assert.ok(renderSessionStatsLine(ctx)?.includes(`${expected}Session\x1b[0m`));
-  assert.ok(renderEnvironmentLine(ctx)?.includes(`${expected}2 CLAUDE.md │ 1 rules\x1b[0m`));
+  assert.equal(
+    renderEnvironmentLine(ctx),
+    ['2 CLAUDE.md', ' │ ', '1 rules'].map((part) => `${expected}${part}\x1b[0m`).join(''),
+  );
   assert.ok(renderMemoryLine({ ...ctx, config: { ...ctx.config, lineLayout: 'expanded', display: { ...ctx.config.display, showMemoryUsage: true } } })?.includes(`${expected}Approx RAM\x1b[0m`));
   assert.ok(renderToolsLine(ctx)?.includes(`${expected}: src/index.ts\x1b[0m`));
   assert.ok(renderAgentsLine(ctx)?.includes(`${expected}[haiku]\x1b[0m`));
@@ -1725,4 +1729,93 @@ test('renderSessionLine includes compact session token summary when enabled', ()
 
   const line = stripAnsi(renderSessionLine(ctx));
   assert.ok(line.includes('tok: 2k (in: 2k, out: 250)'), 'should include compact token summary');
+});
+
+// --- MCP failures and usage pace (both opt-in) ---
+
+function mcpContext(failed, count = 3) {
+  const ctx = baseContext();
+  ctx.mcpCount = count;
+  ctx.transcript.failedMcpServers = failed;
+  ctx.config.display.showMcpFailures = true;
+  return ctx;
+}
+
+test('MCP failures are off by default', () => {
+  const ctx = mcpContext(['github']);
+  delete ctx.config.display.showMcpFailures;
+  assert.equal(stripAnsi(renderEnvironmentLine(ctx)), '3 MCPs');
+  assert.ok(!stripAnsi(renderSessionLine(ctx)).includes('github'));
+});
+
+test('failed MCP servers are named in red next to the count', () => {
+  const ctx = mcpContext(['github']);
+  assert.equal(stripAnsi(renderEnvironmentLine(ctx)), '3 MCPs ⚠ github');
+  assert.ok(renderEnvironmentLine(ctx).includes('\x1b[31m⚠ github'));
+  assert.ok(stripAnsi(renderSessionLine(ctx)).includes('3 MCPs ⚠ github'));
+});
+
+test('a long list of failed MCP servers stays short', () => {
+  const ctx = mcpContext(['claude.ai Asana', 'a-server-with-a-very-long-name', 'c', 'd']);
+  assert.equal(stripAnsi(renderEnvironmentLine(ctx)), '3 MCPs ⚠ Asana, a-server-with-a-ver… +2');
+});
+
+test('a failed MCP server shows even when the counts do not', () => {
+  const noCount = mcpContext(['claude.ai Asana'], 0);
+  assert.equal(stripAnsi(renderEnvironmentLine(noCount)), '⚠ MCP Asana');
+  const hidden = mcpContext(['github']);
+  hidden.config.display.showConfigCounts = false;
+  assert.equal(stripAnsi(renderEnvironmentLine(hidden)), '⚠ MCP github');
+  const belowThreshold = mcpContext(['github']);
+  belowThreshold.config.display.environmentThreshold = 50;
+  assert.equal(stripAnsi(renderEnvironmentLine(belowThreshold)), '⚠ MCP github');
+  assert.ok(stripAnsi(renderSessionLine(belowThreshold)).includes('⚠ MCP github'));
+});
+
+const PACE_NOW = Date.UTC(2026, 0, 10);
+const HOUR = 60 * 60 * 1000;
+const inHours = (hours) => new Date(PACE_NOW + hours * HOUR);
+
+test('projectWindowPercent extends the average pace to the reset', () => {
+  const week = 7 * 24 * HOUR;
+  // 40% used after 2 of 7 days: 140% at the reset.
+  assert.equal(projectWindowPercent(40, inHours(5 * 24), week, PACE_NOW), 140);
+  assert.equal(projectWindowPercent(50, inHours(84), week, PACE_NOW), 100);
+  // Too early (use or time), reset unknown, already past, or beyond the window.
+  assert.equal(projectWindowPercent(9, inHours(84), week, PACE_NOW), null);
+  assert.equal(projectWindowPercent(30, inHours(24 * 7 - 10), week, PACE_NOW), null);
+  assert.equal(projectWindowPercent(40, null, week, PACE_NOW), null);
+  assert.equal(projectWindowPercent(40, inHours(-1), week, PACE_NOW), null);
+  assert.equal(projectWindowPercent(40, inHours(24 * 8), week, PACE_NOW), null);
+  assert.equal(projectWindowPercent(null, inHours(84), week, PACE_NOW), null);
+});
+
+function paceContext(sevenDay) {
+  const ctx = baseContext();
+  ctx.config.display.showUsagePace = true;
+  // 2.5 of 5 hours and 2 of 7 days gone.
+  ctx.usageData = { fiveHour: 30, sevenDay, fiveHourResetAt: inHours(2.5), sevenDayResetAt: inHours(5 * 24) };
+  return ctx;
+}
+
+test('usage pace colors each window by where it is heading', () => {
+  atNow(PACE_NOW, () => {
+    const over = renderUsageLine(paceContext(40));
+    assert.equal(stripAnsi(over), '[5h] 30% ↺ 2h30m → 60% │ [wk] 40% ↺ 5d → 140%');
+    assert.ok(over.includes('\x1b[2m→ 60%'), 'room to spare is dim');
+    assert.ok(over.includes('\x1b[31m→ 140%'), 'past the limit is red');
+    assert.ok(renderUsageLine(paceContext(27)).includes('\x1b[33m→ 95%'), 'close to the limit is amber');
+    assert.ok(stripAnsi(renderUsageLine(paceContext(70))).endsWith('→ 200%+'));
+    assert.ok(stripAnsi(renderSessionLine(paceContext(40))).includes('Weekly 40% ↺ 5d → 140%'));
+  });
+});
+
+test('the weekly window appears below its threshold only when on pace to run out', () => {
+  atNow(PACE_NOW, () => {
+    assert.ok(!stripAnsi(renderUsageLine(paceContext(20))).includes('[wk]'));
+    assert.ok(!stripAnsi(renderSessionLine(paceContext(20))).includes('Weekly'));
+    const off = paceContext(40);
+    off.config.display.showUsagePace = false;
+    assert.equal(stripAnsi(renderUsageLine(off)), '[5h] 30% ↺ 2h30m');
+  });
 });

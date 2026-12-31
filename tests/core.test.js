@@ -1835,3 +1835,55 @@ test('countConfigs follows symlinked rules, survives loops and notices repaired 
     await rm(homeDir, { recursive: true, force: true });
   }
 });
+
+// --- MCP servers that did not connect ---
+
+function mcpDelta(failed) {
+  return JSON.stringify({
+    type: 'attachment',
+    attachment: { type: 'deferred_tools_delta', addedNames: [], ...(failed ? { failedMcpServers: failed.map((name) => ({ name, errorCode: '410' })) } : {}) },
+  });
+}
+
+function mcpCall(id, name, isError) {
+  return [
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input: {} }] } }),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError }] } }),
+  ];
+}
+
+test('failed MCP servers come from the latest list Claude Code logged', async () => {
+  await withTranscript([mcpDelta(['github', 'claude.ai Asana'])], async (file) => {
+    assert.deepEqual((await parseTranscript(file)).failedMcpServers, ['github', 'claude.ai Asana']);
+    // A record without the list (tools announced again after a compaction) changes nothing.
+    fs.appendFileSync(file, `${mcpDelta(null)}\n`);
+    assert.deepEqual((await parseTranscript(file)).failedMcpServers, ['github', 'claude.ai Asana']);
+    fs.appendFileSync(file, `${mcpDelta(['github'])}\n`);
+    assert.deepEqual((await parseTranscript(file)).failedMcpServers, ['github']);
+    fs.appendFileSync(file, `${mcpDelta([])}\n`);
+    assert.equal((await parseTranscript(file)).failedMcpServers, undefined);
+  });
+});
+
+test('a failed MCP server clears once one of its tools answers', async () => {
+  const lines = [mcpDelta(['github', 'claude.ai Asana']), ...mcpCall('1', 'mcp__claude_ai_Asana__get_task', false)];
+  await withTranscript(lines, async (file) => {
+    assert.deepEqual((await parseTranscript(file)).failedMcpServers, ['github']);
+  });
+});
+
+test('an MCP tool error neither flags nor clears its server', async () => {
+  await withTranscript(mcpCall('1', 'mcp__github__get_issue', true), async (file) => {
+    assert.equal((await parseTranscript(file)).failedMcpServers, undefined);
+  });
+  await withTranscript([mcpDelta(['github']), ...mcpCall('1', 'mcp__github__get_issue', true)], async (file) => {
+    assert.deepEqual((await parseTranscript(file)).failedMcpServers, ['github']);
+  });
+});
+
+test('malformed MCP failure lists are ignored', async () => {
+  const line = JSON.stringify({ type: 'attachment', attachment: { failedMcpServers: [null, {}, { name: 7 }, { name: ' ' }, { name: 'ok\u001b[2J' }] } });
+  await withTranscript([line], async (file) => {
+    assert.deepEqual((await parseTranscript(file)).failedMcpServers, ['ok']);
+  });
+});

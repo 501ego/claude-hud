@@ -4,7 +4,10 @@ import { getContextPercent, getBufferedPercent, getModelName, formatModelName, g
 import { coloredBar, coloredBarWithMarker, critical, git as gitColor, gitBranch as gitBranchColor, label, model as modelColor, project as projectColor, getContextColor, custom as customColor, RESET, burnHeatColor } from './colors.js';
 import { getAdaptiveBarWidth } from '../utils/terminal.js';
 import { estimateCost, isRateKnown, getReportedCost } from '../pricing.js';
-import { formatTokens, formatContextValue, formatResetTime, formatUsagePercent, formatUsageWindowPart } from './format.js';
+import {
+  formatTokens, formatContextValue, formatResetTime, formatUsagePercent, formatUsageWindowPart, formatMcpFailures,
+  formatPace, projectWindowPercent, FIVE_HOUR_WINDOW_MS, SEVEN_DAY_WINDOW_MS, PACE_WARNING_PERCENT,
+} from './format.js';
 import { AUTOCOMPACT_BUFFER_PERCENT } from '../constants.js';
 import { formatModelModifiers } from './lines/project.js';
 import { sanitizeText } from '../utils/sanitize.js';
@@ -145,6 +148,7 @@ export function renderSessionLine(ctx: RenderContext): string {
     }
   }
 
+  let mcpCountShown = false;
   if (display?.showConfigCounts !== false) {
     const totalCounts = ctx.claudeMdCount + ctx.rulesCount + ctx.mcpCount + ctx.hooksCount;
     const envThreshold = display?.environmentThreshold ?? 0;
@@ -152,9 +156,17 @@ export function renderSessionLine(ctx: RenderContext): string {
     if (totalCounts > 0 && totalCounts >= envThreshold) {
       if (ctx.claudeMdCount > 0) parts.push(label(`${ctx.claudeMdCount} CLAUDE.md`, colors));
       if (ctx.rulesCount > 0) parts.push(label(`${ctx.rulesCount} rules`, colors));
-      if (ctx.mcpCount > 0) parts.push(label(`${ctx.mcpCount} MCPs`, colors));
+      if (ctx.mcpCount > 0) {
+        const failures = formatMcpFailures(ctx, false);
+        parts.push(label(`${ctx.mcpCount} MCPs`, colors) + (failures ? ` ${failures}` : ''));
+        mcpCountShown = true;
+      }
       if (ctx.hooksCount > 0) parts.push(label(`${ctx.hooksCount} hooks`, colors));
     }
+  }
+  if (!mcpCountShown) {
+    const failures = formatMcpFailures(ctx, true);
+    if (failures) parts.push(failures);
   }
 
   if (display?.showUsage !== false && ctx.usageData && !providerLabel) {
@@ -173,6 +185,9 @@ export function renderSessionLine(ctx: RenderContext): string {
 
       if (showQuotaWindows && effectiveUsage >= usageThreshold) {
         const usageBarEnabled = display?.usageBarEnabled ?? true;
+        const showPace = display?.showUsagePace === true;
+        const fiveHourPace = showPace ? projectWindowPercent(fiveHour, ctx.usageData.fiveHourResetAt, FIVE_HOUR_WINDOW_MS) : null;
+        const sevenDayPace = showPace ? projectWindowPercent(sevenDay, ctx.usageData.sevenDayResetAt, SEVEN_DAY_WINDOW_MS) : null;
         if (fiveHour === null && sevenDay !== null) {
           parts.push(formatUsageWindowPart({
             label: 'Weekly',
@@ -182,7 +197,7 @@ export function renderSessionLine(ctx: RenderContext): string {
             usageBarEnabled,
             barWidth,
             forceLabel: true,
-          }));
+          }) + formatPace(sevenDayPace, colors));
         } else {
           const fiveHourPart = formatUsageWindowPart({
             label: '5h',
@@ -191,10 +206,10 @@ export function renderSessionLine(ctx: RenderContext): string {
             colors,
             usageBarEnabled,
             barWidth,
-          });
+          }) + formatPace(fiveHourPace, colors);
 
           const sevenDayThreshold = display?.sevenDayThreshold ?? 80;
-          if (sevenDay !== null && sevenDay >= sevenDayThreshold) {
+          if (sevenDay !== null && (sevenDay >= sevenDayThreshold || (sevenDayPace ?? 0) >= PACE_WARNING_PERCENT)) {
             const sevenDayPart = formatUsageWindowPart({
               label: 'Weekly',
               percent: sevenDay,
@@ -203,7 +218,7 @@ export function renderSessionLine(ctx: RenderContext): string {
               usageBarEnabled,
               barWidth,
               forceLabel: true,
-            });
+            }) + formatPace(sevenDayPace, colors);
             parts.push(`${label('Usage', colors)} ${fiveHourPart}`);
             parts.push(sevenDayPart);
           } else {
