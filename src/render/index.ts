@@ -29,9 +29,15 @@ function matchAnsiAt(str: string, index: number): string | null {
   return match ? match[0] : null;
 }
 const ANSI_ESCAPE_GLOBAL = /(?:\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
-const GRAPHEME_SEGMENTER = typeof Intl.Segmenter === 'function'
-  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-  : null;
+
+/**
+ * Text where every character stands alone: Latin, punctuation, and the arrows,
+ * boxes and Braille the HUD draws with. Nearly every render is only this, and
+ * splitting it needs no segmenter, whose creation costs ~11 ms per process.
+ */
+const ONE_CHAR_GRAPHEMES = /^[\x20-\x7e\xa0-\u02ff\u2010-\u2027\u2190-\u23ff\u2460-\u28ff]*$/;
+
+let graphemeSegmenter: Intl.Segmenter | null = null;
 
 function stripAnsi(str: string): string {
   return str.replace(ANSI_ESCAPE_GLOBAL, '');
@@ -64,14 +70,18 @@ function splitAnsiTokens(str: string): Array<{ type: 'ansi' | 'text'; value: str
   return tokens;
 }
 
-function segmentGraphemes(text: string): string[] {
+export function segmentGraphemes(text: string): string[] {
   if (!text) {
     return [];
   }
-  if (!GRAPHEME_SEGMENTER) {
+  if (ONE_CHAR_GRAPHEMES.test(text)) {
+    return text.split('');
+  }
+  if (typeof Intl.Segmenter !== 'function') {
     return Array.from(text);
   }
-  return Array.from(GRAPHEME_SEGMENTER.segment(text), segment => segment.segment);
+  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  return Array.from(graphemeSegmenter.segment(text), segment => segment.segment);
 }
 
 function isWideCodePoint(codePoint: number): boolean {

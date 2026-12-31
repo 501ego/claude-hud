@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { sanitizeText } from './utils/sanitize.js';
-const execFileAsync = promisify(execFile);
 const STATUS_TIMEOUT_MS = 1000;
 const NUMSTAT_TIMEOUT_MS = 2000;
 const SHORT_SHA_LENGTH = 7;
@@ -22,9 +20,11 @@ const SHORT_SHA_LENGTH = 7;
  *   (and a PATH holding ".") looks for `git` in the starting folder first, so
  *   a repo could ship its own `git.exe`.
  */
-function runGit(cwd, args, timeout) {
+async function runGit(cwd, args, timeout) {
+    // Loaded on use: most renders take the status from the cache and spawn nothing.
+    const { execFile } = await import('node:child_process');
     const env = { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' };
-    return execFileAsync('git', ['-C', path.resolve(cwd), ...args], {
+    return promisify(execFile)('git', ['-C', path.resolve(cwd), ...args], {
         cwd: path.dirname(process.execPath),
         timeout,
         encoding: 'utf8',

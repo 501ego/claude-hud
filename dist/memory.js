@@ -1,5 +1,4 @@
 import os from 'node:os';
-import { execFileSync } from 'node:child_process';
 export function parseVmStat(output) {
     const pageSizeMatch = output.match(/page size of (\d+) bytes/);
     if (!pageSizeMatch)
@@ -18,8 +17,9 @@ const readDefaultMemory = () => ({
     totalBytes: os.totalmem(),
     freeBytes: os.freemem(),
 });
-const readMacOSMemory = () => {
+const readMacOSMemory = async () => {
     try {
+        const { execFileSync } = await import('node:child_process');
         const output = execFileSync('/usr/bin/vm_stat', {
             encoding: 'utf8',
             timeout: 5000,
@@ -38,7 +38,7 @@ const readMacOSMemory = () => {
 let readMemory = process.platform === 'darwin' ? readMacOSMemory : readDefaultMemory;
 export async function getMemoryUsage() {
     try {
-        const { totalBytes, freeBytes } = readMemory();
+        const { totalBytes, freeBytes } = await readMemory();
         if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
             return null;
         }

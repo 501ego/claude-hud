@@ -552,7 +552,6 @@ var DEBUG2 = process.env.DEBUG?.includes("claude-hud") || process.env.DEBUG === 
 
 // src/memory.ts
 import os2 from "node:os";
-import { execFileSync } from "node:child_process";
 function parseVmStat(output) {
   const pageSizeMatch = output.match(/page size of (\d+) bytes/);
   if (!pageSizeMatch) return null;
@@ -569,8 +568,9 @@ var readDefaultMemory = () => ({
   totalBytes: os2.totalmem(),
   freeBytes: os2.freemem()
 });
-var readMacOSMemory = () => {
+var readMacOSMemory = async () => {
   try {
+    const { execFileSync } = await import("node:child_process");
     const output = execFileSync("/usr/bin/vm_stat", {
       encoding: "utf8",
       timeout: 5e3
@@ -1440,7 +1440,8 @@ function matchAnsiAt(str, index) {
   return match ? match[0] : null;
 }
 var ANSI_ESCAPE_GLOBAL = /(?:\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
-var GRAPHEME_SEGMENTER = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
+var ONE_CHAR_GRAPHEMES = /^[\x20-\x7e\xa0-\u02ff\u2010-\u2027\u2190-\u23ff\u2460-\u28ff]*$/;
+var graphemeSegmenter = null;
 function splitAnsiTokens(str) {
   const tokens = [];
   let i = 0;
@@ -1468,10 +1469,14 @@ function segmentGraphemes(text) {
   if (!text) {
     return [];
   }
-  if (!GRAPHEME_SEGMENTER) {
+  if (ONE_CHAR_GRAPHEMES.test(text)) {
+    return text.split("");
+  }
+  if (typeof Intl.Segmenter !== "function") {
     return Array.from(text);
   }
-  return Array.from(GRAPHEME_SEGMENTER.segment(text), (segment) => segment.segment);
+  graphemeSegmenter ??= new Intl.Segmenter(void 0, { granularity: "grapheme" });
+  return Array.from(graphemeSegmenter.segment(text), (segment) => segment.segment);
 }
 function isWideCodePoint(codePoint) {
   return codePoint >= 4352 && (codePoint <= 4447 || codePoint === 9001 || codePoint === 9002 || codePoint >= 11904 && codePoint <= 42191 && codePoint !== 12351 || codePoint >= 44032 && codePoint <= 55203 || codePoint >= 63744 && codePoint <= 64255 || codePoint >= 65040 && codePoint <= 65049 || codePoint >= 65072 && codePoint <= 65135 || codePoint >= 65280 && codePoint <= 65376 || codePoint >= 65504 && codePoint <= 65510 || codePoint >= 127744 && codePoint <= 129791 || codePoint >= 131072 && codePoint <= 262141);

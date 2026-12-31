@@ -348,6 +348,7 @@ function getHudPluginDir(homeDir) {
 // src/transcript.ts
 var CACHE_VERSION = 7;
 var PARSE_BUDGET_MS = 1e3;
+var READ_CHUNK_BYTES = 1024 * 1024;
 var TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 var NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 var NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
@@ -559,7 +560,7 @@ function writeTranscriptCache(transcriptPath, state, offset, complete, parseStat
 async function readLinesFrom(transcriptPath, startOffset, onLine, deadline) {
   const stream = createReadStreamImpl(
     transcriptPath,
-    startOffset > 0 ? { start: startOffset } : void 0
+    { start: startOffset, highWaterMark: READ_CHUNK_BYTES }
   );
   const decoder = new StringDecoder("utf8");
   let pending = [];
@@ -2292,7 +2293,6 @@ function renderQuotaWindows(ctx) {
 
 // src/memory.ts
 import os2 from "node:os";
-import { execFileSync } from "node:child_process";
 function parseVmStat(output) {
   const pageSizeMatch = output.match(/page size of (\d+) bytes/);
   if (!pageSizeMatch) return null;
@@ -2309,8 +2309,9 @@ var readDefaultMemory = () => ({
   totalBytes: os2.totalmem(),
   freeBytes: os2.freemem()
 });
-var readMacOSMemory = () => {
+var readMacOSMemory = async () => {
   try {
+    const { execFileSync } = await import("node:child_process");
     const output = execFileSync("/usr/bin/vm_stat", {
       encoding: "utf8",
       timeout: 5e3
@@ -2327,7 +2328,7 @@ var readMacOSMemory = () => {
 var readMemory = process.platform === "darwin" ? readMacOSMemory : readDefaultMemory;
 async function getMemoryUsage() {
   try {
-    const { totalBytes, freeBytes } = readMemory();
+    const { totalBytes, freeBytes } = await readMemory();
     if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
       return null;
     }
@@ -3565,7 +3566,8 @@ function matchAnsiAt(str, index) {
   return match ? match[0] : null;
 }
 var ANSI_ESCAPE_GLOBAL = /(?:\x1b\[[0-9;]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
-var GRAPHEME_SEGMENTER = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
+var ONE_CHAR_GRAPHEMES = /^[\x20-\x7e\xa0-\u02ff\u2010-\u2027\u2190-\u23ff\u2460-\u28ff]*$/;
+var graphemeSegmenter = null;
 function stripAnsi(str) {
   return str.replace(ANSI_ESCAPE_GLOBAL, "");
 }
@@ -3596,10 +3598,14 @@ function segmentGraphemes(text) {
   if (!text) {
     return [];
   }
-  if (!GRAPHEME_SEGMENTER) {
+  if (ONE_CHAR_GRAPHEMES.test(text)) {
+    return text.split("");
+  }
+  if (typeof Intl.Segmenter !== "function") {
     return Array.from(text);
   }
-  return Array.from(GRAPHEME_SEGMENTER.segment(text), (segment) => segment.segment);
+  graphemeSegmenter ??= new Intl.Segmenter(void 0, { granularity: "grapheme" });
+  return Array.from(graphemeSegmenter.segment(text), (segment) => segment.segment);
 }
 function isWideCodePoint(codePoint) {
   return codePoint >= 4352 && (codePoint <= 4447 || codePoint === 9001 || codePoint === 9002 || codePoint >= 11904 && codePoint <= 42191 && codePoint !== 12351 || codePoint >= 44032 && codePoint <= 55203 || codePoint >= 63744 && codePoint <= 64255 || codePoint >= 65040 && codePoint <= 65049 || codePoint >= 65072 && codePoint <= 65135 || codePoint >= 65280 && codePoint <= 65376 || codePoint >= 65504 && codePoint <= 65510 || codePoint >= 127744 && codePoint <= 129791 || codePoint >= 131072 && codePoint <= 262141);
@@ -4332,16 +4338,15 @@ async function countConfigs(cwd) {
 }
 
 // src/git.ts
-import { execFile } from "node:child_process";
 import * as path7 from "node:path";
 import { promisify } from "node:util";
-var execFileAsync = promisify(execFile);
 var STATUS_TIMEOUT_MS = 1e3;
 var NUMSTAT_TIMEOUT_MS = 2e3;
 var SHORT_SHA_LENGTH = 7;
-function runGit(cwd, args, timeout) {
+async function runGit(cwd, args, timeout) {
+  const { execFile } = await import("node:child_process");
   const env = { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" };
-  return execFileAsync("git", ["-C", path7.resolve(cwd), ...args], {
+  return promisify(execFile)("git", ["-C", path7.resolve(cwd), ...args], {
     cwd: path7.dirname(process.execPath),
     timeout,
     encoding: "utf8",

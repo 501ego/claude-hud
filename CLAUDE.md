@@ -49,6 +49,8 @@ HUD run by itself in any folder, so repo content = untrusted. Regression tests: 
 
 Transcript read budget: `parseTranscript` read max 1 s per render (`PARSE_BUDGET_MS`), save offset + state with `complete: false`, next render continue. Launcher kill process at 5 s: without budget a big transcript (500+ MB) never finish and HUD stay blank forever. While `partial`, only session start/name returned, pet skipped.
 
+Startup cost: each render = new process, so load time > work time (~35 ms bare node ESM + ~35 ms HUD). `Intl.Segmenter` (~11 ms to create) only for text outside `ONE_CHAR_GRAPHEMES` (render/index.ts); `node:child_process` imported on use (git.ts, memory.ts). Guarded by `tests/startup.test.js`. Measured, not worth it: minify (no gain), CommonJS (6 ms, need re-setup), drop node:crypto (5 ms, invalidate every cache).
+
 Cache versions: bump `CACHE_VERSION` (transcript.ts) when parse rules or state shape change, `CONFIG_CACHE_VERSION` (config-reader.ts) when counting rules change.
 
 ### Data Sources

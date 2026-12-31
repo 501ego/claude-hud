@@ -126,6 +126,8 @@ This is a [Claude Code platform limitation](https://github.com/anthropics/claude
      command -v node 2>/dev/null || command -v bun 2>/dev/null
      ```
 
+   If the result is `/snap/bin/node`, use `/snap/node/current/bin/node` instead (check that it exists). The first one starts the Snap wrapper, which adds ~100 ms to every render; `current` still follows updates.
+
    If empty, stop setup and explain that the current shell cannot find `bun` or `node`.
    - On **Windows + Git Bash/MSYS2**, explicitly explain that the current Git Bash session could not find `bun` or `node`, even if Claude Code itself is installed.
    - If `winget` is available, recommend:

@@ -1897,8 +1897,8 @@ test('a large transcript is read across renders and ends up identical', async ()
   for (let i = 0; i < 1500; i++) {
     lines.push(usageLine(`m${i}`, i), ...mcpCall(`t${i}`, `Tool${i}`, false));
   }
-  // One line longer than several read chunks, with multi-byte text across their edges.
-  lines.push(JSON.stringify({ type: 'custom-title', customTitle: 'ñ', filler: 'ñ日'.repeat(100_000) }), usageLine('last', 5));
+  // One line longer than several read chunks (1 MB), with multi-byte text across their edges.
+  lines.push(JSON.stringify({ type: 'custom-title', customTitle: 'ñ', filler: 'ñ日'.repeat(600_000) }), usageLine('last', 5));
 
   await withTranscript(lines, async (file) => {
     const copy = `${file}.copy`;
@@ -1916,7 +1916,7 @@ test('a large transcript is read across renders and ends up identical', async ()
       result = await parseTranscript(file, 0);
       renders++;
     }
-    assert.ok(renders > 2 && renders < 200, `finished in ${renders} renders`);
+    assert.ok(renders >= 2 && renders < 200, `finished in ${renders} renders`);
     const comparable = ({ sessionTokens, modelUsage, sessionName, tools }) =>
       ({ sessionTokens, modelUsage, sessionName, tools: tools.map((t) => [t.id, t.status]) });
     assert.deepEqual(comparable(result), comparable(whole));

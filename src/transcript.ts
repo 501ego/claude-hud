@@ -147,6 +147,8 @@ const CACHE_VERSION = 7;
  * most and saves how far it got, so the next ones finish the job.
  */
 const PARSE_BUDGET_MS = 1000;
+/** Node's default (64 KB) spends a quarter of a long read waiting for the next chunk. */
+const READ_CHUNK_BYTES = 1024 * 1024;
 const TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 const NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 const NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
@@ -406,7 +408,7 @@ async function readLinesFrom(
 ): Promise<{ offset: number; tail: string; complete: boolean }> {
   const stream = createReadStreamImpl(
     transcriptPath,
-    startOffset > 0 ? { start: startOffset } : undefined,
+    { start: startOffset, highWaterMark: READ_CHUNK_BYTES },
   );
   const decoder = new StringDecoder('utf8');
   // Pieces of a line whose newline has not arrived: joined once, because

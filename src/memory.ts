@@ -1,8 +1,8 @@
 import os from 'node:os';
-import { execFileSync } from 'node:child_process';
 import type { MemoryInfo } from './types.js';
 
-type MemoryReader = () => { totalBytes: number; freeBytes: number };
+type MemoryReading = { totalBytes: number; freeBytes: number };
+type MemoryReader = () => MemoryReading | Promise<MemoryReading>;
 
 export function parseVmStat(
   output: string,
@@ -21,13 +21,14 @@ export function parseVmStat(
   };
 }
 
-const readDefaultMemory: MemoryReader = () => ({
+const readDefaultMemory = (): MemoryReading => ({
   totalBytes: os.totalmem(),
   freeBytes: os.freemem(),
 });
 
-const readMacOSMemory: MemoryReader = () => {
+const readMacOSMemory: MemoryReader = async () => {
   try {
+    const { execFileSync } = await import('node:child_process');
     const output = execFileSync('/usr/bin/vm_stat', {
       encoding: 'utf8',
       timeout: 5000,
@@ -47,7 +48,7 @@ let readMemory: MemoryReader =
 
 export async function getMemoryUsage(): Promise<MemoryInfo | null> {
   try {
-    const { totalBytes, freeBytes } = readMemory();
+    const { totalBytes, freeBytes } = await readMemory();
     if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
       return null;
     }

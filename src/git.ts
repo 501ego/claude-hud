@@ -1,9 +1,6 @@
-import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { sanitizeText } from './utils/sanitize.js';
-
-const execFileAsync = promisify(execFile);
 
 const STATUS_TIMEOUT_MS = 1000;
 const NUMSTAT_TIMEOUT_MS = 2000;
@@ -71,9 +68,11 @@ export interface GitStatusOptions {
  *   (and a PATH holding ".") looks for `git` in the starting folder first, so
  *   a repo could ship its own `git.exe`.
  */
-function runGit(cwd: string, args: string[], timeout: number): Promise<{ stdout: string }> {
+async function runGit(cwd: string, args: string[], timeout: number): Promise<{ stdout: string }> {
+  // Loaded on use: most renders take the status from the cache and spawn nothing.
+  const { execFile } = await import('node:child_process');
   const env = { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' };
-  return execFileAsync('git', ['-C', path.resolve(cwd), ...args], {
+  return promisify(execFile)('git', ['-C', path.resolve(cwd), ...args], {
     cwd: path.dirname(process.execPath),
     timeout,
     encoding: 'utf8',
