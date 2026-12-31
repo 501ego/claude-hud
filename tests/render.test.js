@@ -234,15 +234,15 @@ test('renderSessionLine includes config counts when present', () => {
 
 test('renderSessionLine displays project name from POSIX cwd', () => {
   const ctx = baseContext();
-  ctx.stdin.cwd = '/Users/jarrod/my-project';
+  ctx.stdin.cwd = '/Users/user/my-project';
   const line = renderSessionLine(ctx);
   assert.ok(line.includes('my-project'));
-  assert.ok(!line.includes('/Users/jarrod'));
+  assert.ok(!line.includes('/Users/user'));
 });
 
 test('renderSessionLine displays project name from Windows cwd', { skip: process.platform !== 'win32' }, () => {
   const ctx = baseContext();
-  ctx.stdin.cwd = 'C:\\Users\\jarrod\\my-project';
+  ctx.stdin.cwd = 'C:\\Users\\user\\my-project';
   const line = renderSessionLine(ctx);
   assert.ok(line.includes('my-project'));
   assert.ok(!line.includes('C:\\'));
@@ -625,7 +625,7 @@ test('renderProjectLine omits speed when showSpeed is false', () => {
 
 test('renderSessionLine omits project name when showProject is false', () => {
   const ctx = baseContext();
-  ctx.stdin.cwd = '/Users/jarrod/my-project';
+  ctx.stdin.cwd = '/Users/user/my-project';
   ctx.gitStatus = { branch: 'main', isDirty: true, ahead: 0, behind: 0 };
   ctx.config.display.showProject = false;
   const line = renderSessionLine(ctx);
@@ -635,7 +635,7 @@ test('renderSessionLine omits project name when showProject is false', () => {
 
 test('renderProjectLine keeps git status when showProject is false', () => {
   const ctx = baseContext();
-  ctx.stdin.cwd = '/Users/jarrod/my-project';
+  ctx.stdin.cwd = '/Users/user/my-project';
   ctx.gitStatus = { branch: 'main', isDirty: true, ahead: 0, behind: 0 };
   ctx.config.display.showProject = false;
   const line = renderProjectLine(ctx);
