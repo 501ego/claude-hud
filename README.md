@@ -73,9 +73,10 @@ Context █████░░░░░ 45% │ Usage ██░░░░░░░
 $0.42                                          ← Session cost
 ```
 
-### HUD Pet (on by default)
+### HUD Pet (optional)
 
-An animated pixel-art pet lives beside the HUD. It patrols while you're idle,
+Off by default; turn it on with `pet.enabled: true`. An animated pixel-art pet
+lives beside the HUD. It patrols while you're idle,
 watches Claude work, and reacts to real session telemetry: context pressure,
 token burn speed, quota alerts, tool errors, completed todos. It speaks —
 short utterances beside its head, alert messages below it (`5h almost out!`,
@@ -87,9 +88,9 @@ egg → kitten (2M) → adult (50M) → legend (800M).
 - Pet it with `/claude-hud:pet` (or the optional `pet` terminal command) for
   a kawaii reaction.
 - Rendered as 24x6-px truecolor quadrant pixel art in a 12x3-cell strip;
-  auto-hides below 80 columns. Disable with `pet.enabled: false`.
+  auto-hides below 80 columns.
 - Idle animation requires `statusLine.refreshInterval: 1` in settings.json
-  (`/claude-hud:setup` configures it).
+  (`/claude-hud:setup` sets it when you enable the pet).
 
 ---
 

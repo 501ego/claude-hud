@@ -256,7 +256,7 @@ try:
         data = json.load(f)
 except FileNotFoundError:
     data = {}
-data['statusLine'] = {'type': 'command', 'command': r'GENERATED_COMMAND_PLACEHOLDER', 'refreshInterval': 1}
+data['statusLine'] = {'type': 'command', 'command': r'GENERATED_COMMAND_PLACEHOLDER', 'refreshInterval': 15}
 with open(path, 'w') as f:
     json.dump(data, f, indent=2)
 print('written')
@@ -265,7 +265,7 @@ PYEOF
 
 Replace `GENERATED_COMMAND_PLACEHOLDER` with the actual command string (use raw string `r'...'` or escape carefully). This guarantees valid JSON regardless of what the command contains.
 
-**`refreshInterval: 1` is for the pet only**: it makes Claude Code re-run the statusline every second so the HUD pet animates while idle (patrol, blinking). That is one Node process per second per session, so Step 4.5 lowers it to `15` when the user disables the pet: the timer then only moves the clocks (session duration, a long-running tool, the cache-expiry warning), and Claude Code already re-runs the statusline on every message, after `/compact`, when a rate-limit window resets and when the prompt cache expires.
+**`refreshInterval: 15` keeps the clocks moving** (session duration, a long-running tool, the cache-expiry warning); Claude Code already re-runs the statusline on session events. Step 4.5 lowers it to `1` only when the user enables the pet, whose idle animation needs it at the cost of one Node process per second per session.
 
 
 After successfully writing the config, tell the user:
@@ -314,23 +314,23 @@ Merge with existing config if the file already exists. Only write keys the user 
 
 ## Step 4.5: HUD Pet
 
-The HUD ships with a pixel-art pet enabled by default: it patrols the statusline, reacts to session telemetry (working, errors, context pressure, quota alerts) and levels up with lifetime token usage. Two styles exist: `cat` (default) and `claude` (Clawd, the terracotta CLI mascot).
+The HUD ships with an optional pixel-art pet, disabled by default: it patrols the statusline, reacts to session telemetry (working, errors, context pressure, quota alerts) and levels up with lifetime token usage. Two styles exist: `cat` (default) and `claude` (Clawd, the terracotta CLI mascot).
 
 Use AskUserQuestion:
 - header: "Pet"
-- question: "The HUD includes an animated pet (enabled by default). Which style do you want?"
+- question: "The HUD includes an optional animated pet (disabled by default). Do you want it?"
 - options:
-  - "Cat (default)" — british shorthair pixel cat
+  - "No pet (default)"
+  - "Cat" — british shorthair pixel cat
   - "Clawd" — the Claude Code terracotta mascot
-  - "Disable the pet"
 
-Write the choice into `plugins/claude-hud/config.json` (merge, same as Step 4): `pet.style: "claude"` for Clawd, `pet.enabled: false` to disable, nothing for the default cat.
+Write the choice into `plugins/claude-hud/config.json` (merge, same as Step 4): `pet.enabled: true` for the cat, `pet.enabled: true` plus `pet.style: "claude"` for Clawd, `pet.enabled: false` for no pet.
 
-When the pet is disabled, also set `statusLine.refreshInterval` to `15` in `settings.json`, with the same Python merge as Step 3 (change only that key). Without the pet the 1-second timer costs a Node process per second per session and animates nothing.
+When the pet is enabled, also set `statusLine.refreshInterval` to `1` in `settings.json`, with the same Python merge as Step 3 (change only that key). Otherwise leave it at `15`.
 
 **Petting**: inside Claude Code the user can run `/claude-hud:pet` (ships with the plugin, no install needed) — the pet reacts with a kawaii face.
 
-**Optionally install the terminal `pet` command** (skip if the user disabled the pet, ask before installing). It does the same from any plain terminal:
+**Optionally install the terminal `pet` command** (only if the user enabled the pet, ask before installing). It does the same from any plain terminal:
 
 **macOS/Linux** (and Windows + Git Bash):
 ```bash
@@ -575,7 +575,7 @@ Place this file at `~/.claude/plugins/claude-hud/config.json`. Changes take effe
 | `display.showModel` | `boolean` | `true` | Model name badge |
 | `display.showProject` | `boolean` | `true` | Project path |
 | `display.showTokenBreakdown` | `boolean` | `true` | Token breakdown at high context |
-| `pet.enabled` | `boolean` | `true` | Animated pixel-art pet beside the HUD |
+| `pet.enabled` | `boolean` | `false` | Animated pixel-art pet beside the HUD |
 | `pet.style` | `'cat' \| 'claude'` | `'cat'` | Pet appearance (cat or Clawd, the CLI mascot) |
 | `pet.position` | `'left' \| 'right'` | `'right'` | Which side of the HUD the pet anchors to |
 | `pet.minWidth` | `number` | `80` | Hide the pet below this terminal width |

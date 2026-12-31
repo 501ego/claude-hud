@@ -247,9 +247,9 @@ test('resolvePetStatus accumulates XP across renders and levels up', () => {
   assert.equal(second.state, 'levelup');
 });
 
-test('mergeConfig pet defaults to an enabled right-anchored cat and accepts overrides', () => {
+test('mergeConfig pet defaults to a disabled right-anchored cat and accepts overrides', () => {
   const def = mergeConfig({});
-  assert.deepEqual(def.pet, { enabled: true, style: 'cat', position: 'right', minWidth: 80, rightMargin: 8, roamWidth: 26, debug: false });
+  assert.deepEqual(def.pet, { enabled: false, style: 'cat', position: 'right', minWidth: 80, rightMargin: 8, roamWidth: 26, debug: false });
 
   const on = mergeConfig({ pet: { enabled: true, minWidth: 100, position: 'left' } });
   assert.equal(on.pet.enabled, true);
@@ -258,7 +258,7 @@ test('mergeConfig pet defaults to an enabled right-anchored cat and accepts over
   assert.equal(on.pet.style, 'cat');
 
   const invalid = mergeConfig({ pet: { enabled: 'yes', style: 'dog', position: 'top', minWidth: -5, rightMargin: -1, roamWidth: 5, debug: 1 } });
-  assert.deepEqual(invalid.pet, { enabled: true, style: 'cat', position: 'right', minWidth: 80, rightMargin: 8, roamWidth: 26, debug: false });
+  assert.deepEqual(invalid.pet, { enabled: false, style: 'cat', position: 'right', minWidth: 80, rightMargin: 8, roamWidth: 26, debug: false });
 });
 
 test('renderPetArea speech: short beside the head, long on its own row below', () => {

@@ -148,7 +148,7 @@ export const DEFAULT_CONFIG: HudConfig = {
   pathLevels: 2,
   elementOrder: [...DEFAULT_ELEMENT_ORDER],
   pet: {
-    enabled: true,
+    enabled: false,
     style: 'cat',
     position: 'right',
     minWidth: 80,
