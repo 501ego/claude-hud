@@ -224,7 +224,8 @@ export async function main(overrides: Partial<MainDeps> = {}): Promise<void> {
       : null;
 
     let pet: RenderContext["pet"] = null;
-    if (config.pet?.enabled && stdin.transcript_path) {
+    // A partial transcript has no token total yet: the pet would count it all again as new XP.
+    if (config.pet?.enabled && stdin.transcript_path && !transcript.partial) {
       try {
         pet = resolvePetStatus(
           {

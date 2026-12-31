@@ -1492,6 +1492,8 @@ test('countConfigs cache: miss on nested rules additions', async () => {
     await mkdir(path.join(homeDir, '.claude'), { recursive: true });
     await mkdir(path.join(projectDir, '.claude', 'rules', 'nested'), { recursive: true });
     await writeFile(path.join(projectDir, '.claude', 'rules', 'nested', 'one.md'), '# one', 'utf8');
+    // Two writes within one filesystem clock tick (1-4 ms) leave the folder with the same mtime.
+    fs.utimesSync(path.join(projectDir, '.claude', 'rules', 'nested'), new Date(0), new Date(0));
 
     const first = await countConfigs(projectDir);
     assert.equal(first.rulesCount, 1);
@@ -1885,5 +1887,40 @@ test('malformed MCP failure lists are ignored', async () => {
   const line = JSON.stringify({ type: 'attachment', attachment: { failedMcpServers: [null, {}, { name: 7 }, { name: ' ' }, { name: 'ok\u001b[2J' }] } });
   await withTranscript([line], async (file) => {
     assert.deepEqual((await parseTranscript(file)).failedMcpServers, ['ok']);
+  });
+});
+
+// --- transcripts too large for one render ---
+
+test('a large transcript is read across renders and ends up identical', async () => {
+  const lines = [];
+  for (let i = 0; i < 1500; i++) {
+    lines.push(usageLine(`m${i}`, i), ...mcpCall(`t${i}`, `Tool${i}`, false));
+  }
+  // One line longer than several read chunks, with multi-byte text across their edges.
+  lines.push(JSON.stringify({ type: 'custom-title', customTitle: 'ñ', filler: 'ñ日'.repeat(100_000) }), usageLine('last', 5));
+
+  await withTranscript(lines, async (file) => {
+    const copy = `${file}.copy`;
+    fs.copyFileSync(file, copy);
+    const whole = await parseTranscript(copy, Infinity);
+    assert.equal(whole.partial, undefined);
+
+    const first = await parseTranscript(file, 0);
+    assert.equal(first.partial, true);
+    assert.deepEqual([first.tools, first.todos, first.sessionTokens], [[], [], undefined]);
+
+    let result = first;
+    let renders = 1;
+    while (result.partial && renders < 200) {
+      result = await parseTranscript(file, 0);
+      renders++;
+    }
+    assert.ok(renders > 2 && renders < 200, `finished in ${renders} renders`);
+    const comparable = ({ sessionTokens, modelUsage, sessionName, tools }) =>
+      ({ sessionTokens, modelUsage, sessionName, tools: tools.map((t) => [t.id, t.status]) });
+    assert.deepEqual(comparable(result), comparable(whole));
+    // Once complete, the cached result is served as is.
+    assert.equal((await parseTranscript(file, 0)).partial, undefined);
   });
 });

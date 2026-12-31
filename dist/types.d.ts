@@ -147,6 +147,8 @@ export interface TranscriptData {
     modelUsage?: Record<string, SessionTokenUsage>;
     /** MCP servers Claude Code could not connect to; absent when all connected. */
     failedMcpServers?: string[];
+    /** Still catching up with a large transcript: only the session start and name are filled in. */
+    partial?: boolean;
 }
 export interface RenderContext {
     stdin: StdinData;

@@ -475,3 +475,21 @@ test("main skips memoryUsage lookup for compact layout even when enabled", async
 
   assert.equal(lookupCalls, 0);
 });
+
+test("main leaves the pet out while the transcript is still being read", async () => {
+  const { DEFAULT_CONFIG } = await import("../dist/config.js");
+  const petFor = async (partial) => {
+    let pet;
+    await main({
+      readStdin: async () => ({ transcript_path: "/tmp/none.jsonl", model: { display_name: "Opus" } }),
+      parseTranscript: async () => ({ tools: [], agents: [], todos: [], ...(partial ? { partial } : {}) }),
+      countConfigs: async () => ({ claudeMdCount: 0, rulesCount: 0, mcpCount: 0, hooksCount: 0 }),
+      loadConfig: async () => ({ ...DEFAULT_CONFIG, pet: { ...DEFAULT_CONFIG.pet, enabled: true } }),
+      getGitStatus: async () => null,
+      render: (ctx) => { pet = ctx.pet; },
+    });
+    return pet;
+  };
+  assert.equal(await petFor(true), null);
+  assert.ok(await petFor(false));
+});

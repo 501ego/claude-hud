@@ -347,6 +347,7 @@ function getHudPluginDir(homeDir) {
 
 // src/transcript.ts
 var CACHE_VERSION = 7;
+var PARSE_BUDGET_MS = 1e3;
 var TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 var NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 var NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
@@ -538,7 +539,7 @@ function readTranscriptCacheFile(transcriptPath) {
     return null;
   }
 }
-function writeTranscriptCache(transcriptPath, state, offset, parseState, data) {
+function writeTranscriptCache(transcriptPath, state, offset, complete, parseState, data) {
   try {
     const cachePath = getTranscriptCachePath(transcriptPath, getHomeDir());
     fs2.mkdirSync(path2.dirname(cachePath), { recursive: true });
@@ -547,6 +548,7 @@ function writeTranscriptCache(transcriptPath, state, offset, parseState, data) {
       transcriptPath: path2.resolve(transcriptPath),
       transcriptState: state,
       offset,
+      complete,
       state: serializeParseState(parseState),
       data: serializeTranscriptData(data)
     };
@@ -554,29 +556,33 @@ function writeTranscriptCache(transcriptPath, state, offset, parseState, data) {
   } catch {
   }
 }
-async function readLinesFrom(transcriptPath, startOffset, onLine) {
+async function readLinesFrom(transcriptPath, startOffset, onLine, deadline) {
   const stream = createReadStreamImpl(
     transcriptPath,
     startOffset > 0 ? { start: startOffset } : void 0
   );
   const decoder = new StringDecoder("utf8");
-  let pending = "";
+  let pending = [];
   let consumed = startOffset;
   for await (const chunk of stream) {
-    pending += typeof chunk === "string" ? chunk : decoder.write(chunk);
+    const text = typeof chunk === "string" ? chunk : decoder.write(chunk);
     let lineStart = 0;
-    let newlineIndex = pending.indexOf("\n");
+    let newlineIndex = text.indexOf("\n");
     while (newlineIndex !== -1) {
-      const rawLine = pending.slice(lineStart, newlineIndex);
+      const rawLine = pending.join("") + text.slice(lineStart, newlineIndex);
+      pending = [];
       consumed += Buffer.byteLength(rawLine, "utf8") + 1;
       onLine(rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine);
       lineStart = newlineIndex + 1;
-      newlineIndex = pending.indexOf("\n", lineStart);
+      newlineIndex = text.indexOf("\n", lineStart);
     }
-    if (lineStart > 0) pending = pending.slice(lineStart);
+    if (lineStart < text.length) pending.push(text.slice(lineStart));
+    if (consumed > startOffset && Date.now() >= deadline) {
+      return { offset: consumed, tail: "", complete: false };
+    }
   }
-  pending += decoder.end();
-  return { offset: consumed, tail: pending };
+  pending.push(decoder.end());
+  return { offset: consumed, tail: pending.join(""), complete: true };
 }
 function deriveResult(state) {
   return {
@@ -697,7 +703,8 @@ function applyTaskNotifications(entry, state) {
     }
   }
 }
-async function parseTranscript(transcriptPath) {
+async function parseTranscript(transcriptPath, budgetMs = PARSE_BUDGET_MS) {
+  const deadline = Date.now() + budgetMs;
   const empty = {
     tools: [],
     agents: [],
@@ -711,7 +718,7 @@ async function parseTranscript(transcriptPath) {
     return empty;
   }
   const cached = readTranscriptCacheFile(transcriptPath);
-  if (cached && cached.transcriptState.mtimeMs === transcriptState.mtimeMs && cached.transcriptState.size === transcriptState.size) {
+  if (cached && cached.complete !== false && cached.transcriptState.mtimeMs === transcriptState.mtimeMs && cached.transcriptState.size === transcriptState.size) {
     return deserializeTranscriptData(cached.data);
   }
   let state = null;
@@ -727,16 +734,19 @@ async function parseTranscript(transcriptPath) {
     startOffset = 0;
   }
   let parsedCleanly = false;
+  let complete = true;
   let newOffset = startOffset;
   try {
-    const { offset, tail } = await readLinesFrom(transcriptPath, startOffset, (line) => {
+    const read = await readLinesFrom(transcriptPath, startOffset, (line) => {
       if (!line.trim()) return;
       try {
         processLine(line, state);
       } catch {
       }
-    });
+    }, deadline);
+    const { offset, tail } = read;
     newOffset = offset;
+    complete = read.complete;
     if (tail) {
       const trimmed = tail.trim();
       if (!trimmed) {
@@ -752,9 +762,9 @@ async function parseTranscript(transcriptPath) {
     parsedCleanly = true;
   } catch {
   }
-  const result = deriveResult(state);
+  const result = complete ? deriveResult(state) : { ...empty, sessionStart: state.sessionStart, sessionName: state.customTitle ?? state.latestSlug, partial: true };
   if (parsedCleanly) {
-    writeTranscriptCache(transcriptPath, transcriptState, newOffset, state, result);
+    writeTranscriptCache(transcriptPath, transcriptState, newOffset, complete, state, result);
   }
   return result;
 }
@@ -5131,7 +5141,7 @@ async function main(overrides = {}) {
     const compactEtaMin = config.display.showCompactEta ? computeCompactEta(stdin) : null;
     const fiveHourExhaustMin = config.display.showUsageForecast ? computeFiveHourExhaust(usageData) : null;
     let pet = null;
-    if (config.pet?.enabled && stdin.transcript_path) {
+    if (config.pet?.enabled && stdin.transcript_path && !transcript.partial) {
       try {
         pet = resolvePetStatus(
           {

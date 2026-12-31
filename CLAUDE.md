@@ -47,6 +47,8 @@ HUD run by itself in any folder, so repo content = untrusted. Regression tests: 
 - **Disk**: caches hold transcript fragments; cache-sweep keep the plugin dir 0700.
 - No network, no runtime dependencies, no eval. README section "What it runs and touches" must stay true.
 
+Transcript read budget: `parseTranscript` read max 1 s per render (`PARSE_BUDGET_MS`), save offset + state with `complete: false`, next render continue. Launcher kill process at 5 s: without budget a big transcript (500+ MB) never finish and HUD stay blank forever. While `partial`, only session start/name returned, pet skipped.
+
 Cache versions: bump `CACHE_VERSION` (transcript.ts) when parse rules or state shape change, `CONFIG_CACHE_VERSION` (config-reader.ts) when counting rules change.
 
 ### Data Sources

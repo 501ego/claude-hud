@@ -10,6 +10,12 @@ import { sanitizeOptional, sanitizeText } from './utils/sanitize.js';
 // v6: usage counted once per response, 1h cache writes, deleted tasks, clean text.
 // v7: MCP servers that failed to connect.
 const CACHE_VERSION = 7;
+/**
+ * Reading a transcript of hundreds of MB from scratch takes longer than a render
+ * may last (the launcher gives up at 5 s). Each render reads for this long at
+ * most and saves how far it got, so the next ones finish the job.
+ */
+const PARSE_BUDGET_MS = 1000;
 const TASK_NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
 const NOTIFICATION_TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
 const NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
@@ -209,7 +215,7 @@ function readTranscriptCacheFile(transcriptPath) {
         return null;
     }
 }
-function writeTranscriptCache(transcriptPath, state, offset, parseState, data) {
+function writeTranscriptCache(transcriptPath, state, offset, complete, parseState, data) {
     try {
         const cachePath = getTranscriptCachePath(transcriptPath, getHomeDir());
         fs.mkdirSync(path.dirname(cachePath), { recursive: true });
@@ -218,6 +224,7 @@ function writeTranscriptCache(transcriptPath, state, offset, parseState, data) {
             transcriptPath: path.resolve(transcriptPath),
             transcriptState: state,
             offset,
+            complete,
             state: serializeParseState(parseState),
             data: serializeTranscriptData(data),
         };
@@ -232,30 +239,37 @@ function writeTranscriptCache(transcriptPath, state, offset, parseState, data) {
  * line consumed plus any unterminated trailing text — the caller decides
  * whether the tail is a finished line (no trailing newline in the file)
  * or a partial line still being written.
+ *
+ * Past `deadline` it stops early with `complete: false`, but never before
+ * consuming a line, so repeated calls always advance.
  */
-async function readLinesFrom(transcriptPath, startOffset, onLine) {
+async function readLinesFrom(transcriptPath, startOffset, onLine, deadline) {
     const stream = createReadStreamImpl(transcriptPath, startOffset > 0 ? { start: startOffset } : undefined);
     const decoder = new StringDecoder('utf8');
-    let pending = '';
+    // Pieces of a line whose newline has not arrived: joined once, because
+    // re-scanning a growing string per chunk is quadratic on multi-MB lines.
+    let pending = [];
     let consumed = startOffset;
     for await (const chunk of stream) {
-        pending += typeof chunk === 'string' ? chunk : decoder.write(chunk);
-        // Walk the buffer with a cursor and cut it once per chunk: re-slicing the
-        // remainder after every line is quadratic for chunks holding many lines.
+        const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
         let lineStart = 0;
-        let newlineIndex = pending.indexOf('\n');
+        let newlineIndex = text.indexOf('\n');
         while (newlineIndex !== -1) {
-            const rawLine = pending.slice(lineStart, newlineIndex);
+            const rawLine = pending.join('') + text.slice(lineStart, newlineIndex);
+            pending = [];
             consumed += Buffer.byteLength(rawLine, 'utf8') + 1;
             onLine(rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine);
             lineStart = newlineIndex + 1;
-            newlineIndex = pending.indexOf('\n', lineStart);
+            newlineIndex = text.indexOf('\n', lineStart);
         }
-        if (lineStart > 0)
-            pending = pending.slice(lineStart);
+        if (lineStart < text.length)
+            pending.push(text.slice(lineStart));
+        if (consumed > startOffset && Date.now() >= deadline) {
+            return { offset: consumed, tail: '', complete: false };
+        }
     }
-    pending += decoder.end();
-    return { offset: consumed, tail: pending };
+    pending.push(decoder.end());
+    return { offset: consumed, tail: pending.join(''), complete: true };
 }
 function deriveResult(state) {
     return {
@@ -393,7 +407,8 @@ function applyTaskNotifications(entry, state) {
         }
     }
 }
-export async function parseTranscript(transcriptPath) {
+export async function parseTranscript(transcriptPath, budgetMs = PARSE_BUDGET_MS) {
+    const deadline = Date.now() + budgetMs;
     const empty = {
         tools: [],
         agents: [],
@@ -408,6 +423,7 @@ export async function parseTranscript(transcriptPath) {
     }
     const cached = readTranscriptCacheFile(transcriptPath);
     if (cached
+        && cached.complete !== false
         && cached.transcriptState.mtimeMs === transcriptState.mtimeMs
         && cached.transcriptState.size === transcriptState.size) {
         return deserializeTranscriptData(cached.data);
@@ -429,9 +445,10 @@ export async function parseTranscript(transcriptPath) {
         startOffset = 0;
     }
     let parsedCleanly = false;
+    let complete = true;
     let newOffset = startOffset;
     try {
-        const { offset, tail } = await readLinesFrom(transcriptPath, startOffset, (line) => {
+        const read = await readLinesFrom(transcriptPath, startOffset, (line) => {
             if (!line.trim())
                 return;
             try {
@@ -439,8 +456,10 @@ export async function parseTranscript(transcriptPath) {
             }
             catch {
             }
-        });
+        }, deadline);
+        const { offset, tail } = read;
         newOffset = offset;
+        complete = read.complete;
         if (tail) {
             const trimmed = tail.trim();
             if (!trimmed) {
@@ -459,9 +478,12 @@ export async function parseTranscript(transcriptPath) {
     }
     catch {
     }
-    const result = deriveResult(state);
+    // Half a transcript would show old tools as running and too low a cost.
+    const result = complete
+        ? deriveResult(state)
+        : { ...empty, sessionStart: state.sessionStart, sessionName: state.customTitle ?? state.latestSlug, partial: true };
     if (parsedCleanly) {
-        writeTranscriptCache(transcriptPath, transcriptState, newOffset, state, result);
+        writeTranscriptCache(transcriptPath, transcriptState, newOffset, complete, state, result);
     }
     return result;
 }
