@@ -59,18 +59,30 @@ Restart Claude Code to load the new statusLine config — the HUD will appear.
 
 ## What You See
 
-### Default (2 lines)
+### Default layout
 ```
-[Opus] │ my-project git:(main*)
-Context █████░░░░░ 45% │ Usage ██░░░░░░░░ 25% (1h 30m / 5h)
+my-project git:(main*) │ [Opus 5.6] │ Context ██████░░░░ 60%
+[5h] ⣿⣿⡇⠄⠄⠄⠄⠄ 33% ↺ 1h58m │ [wk] ⣿⣿⣿⣿⣿⣿⡇⠄ 84% ↺ 1d1h
+Session $0.42 · $2/h
+2 CLAUDE.md │ 4 rules │ 3 MCPs │ 7 hooks
+◐ Edit 21s: src/auth.ts
+◐ explore [haiku]: Finding auth code (21s)
+▸ Fix authentication bug ██░░░ 1/3
 ```
 
-### Optional lines
+Each line appears only when it has something to show. The weekly window appears
+from 80% by default (`display.sevenDayThreshold`). When they fit the terminal
+width, usage and context share the first line.
+
+### Compact layout (`"lineLayout": "compact"`)
 ```
-◐ Edit: auth.ts  ✓ Read ×3  ✓ Grep ×2        ← Tools activity
-◐ explore [haiku]: Finding auth code (2m 15s)  ← Agent status
-▸ Fix authentication bug (2/5)                 ← Todo progress
-$0.42                                          ← Session cost
+[Opus 5.6] ██████░░░░ 60% │ my-project git:(main*) │ $0.42 │ Usage ⣿⣿⣿⡇⠄⠄⠄⠄⠄⠄ 33% ↺ 1h58m
+```
+
+### With optional details enabled
+```
+my-project main* #123 ✓ │ [Opus 5.6] high │ Context █████░░░┊░ 60% (90k/200k) ◑
+auth work │ 12m │ $0.42 · $2/h ▁▁▁▁ │ +120 -30
 ```
 
 ### HUD Pet (optional)
@@ -102,74 +114,135 @@ Run the unified setup command anytime to configure or reconfigure:
 /claude-hud:setup
 ```
 
-Or edit `~/.claude/plugins/claude-hud/config.json` directly.
+Or edit `~/.claude/plugins/claude-hud/config.json` directly (under `$CLAUDE_CONFIG_DIR` when that is set).
 
 ### Options
+
+**Layout**
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `lineLayout` | `expanded` \| `compact` | `expanded` | Layout mode |
-| `terminalWidth` | number | auto-detect | Override terminal width |
+| `showSeparators` | boolean | false | Rule between the status lines and the activity lines |
 | `pathLevels` | 1-3 | 2 | Directory levels in project path |
-| `elementOrder` | string[] | see below | Element display order |
+| `elementOrder` | string[] | see below | Element order (expanded only); omitted elements are hidden |
+| `terminalWidth` | number | auto-detect | Override terminal width; leave unset unless detection fails |
+
+**Git**
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
 | `gitStatus.enabled` | boolean | true | Show git branch |
 | `gitStatus.showDirty` | boolean | true | Show `*` for uncommitted changes |
-| `gitStatus.showAheadBehind` | boolean | true | Show `↑N ↓N` |
-| `gitStatus.pushWarningThreshold` | number | 0 | Warn color at N unpushed commits |
-| `gitStatus.pushCriticalThreshold` | number | 0 | Critical color at N unpushed commits |
-| `gitStatus.showFileStats` | boolean | false | Show `!M +A ✘D ?U` |
+| `gitStatus.showAheadBehind` | boolean | true | Show commits ahead of / behind the upstream |
+| `gitStatus.pushWarningThreshold` | number | 0 | Warning color at N unpushed commits (0 = off) |
+| `gitStatus.pushCriticalThreshold` | number | 0 | Critical color at N unpushed commits (0 = off) |
+| `gitStatus.showFileStats` | boolean | false | Most recently changed files on their own line; the compact layout shows counts |
 | `gitStatus.compact` | boolean | false | Show the branch as `main*` instead of `git:(main*)` |
-| `display.showModel` | boolean | true | Show model badge `[Opus]` |
-| `display.showContextBar` | boolean | true | Show context bar |
+| `display.showPr` | boolean | false | Open PR / MR badge next to the branch (expanded only) |
+
+**Project and model**
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `display.showProject` | boolean | true | Project path |
+| `display.showModel` | boolean | true | Model badge `[Opus]` |
+| `display.modelFormat` | `full` \| `compact` \| `short` | `full` | `compact` drops the context-window suffix, `short` also drops the `Claude ` prefix |
+| `display.modelOverride` | string | `""` | Text shown instead of the model name (max 80 chars) |
+| `display.showEffort` | boolean | false | Effort level beside the model (expanded only) |
+| `display.customLine` | string | `""` | Extra custom text (max 80 chars) |
+
+**Context**
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `display.showContextBar` | boolean | true | Context bar; when off, only the value shows |
+| `display.contextBarFrom` | 0-100 | 0 | Context percent from which the bar is drawn |
 | `display.contextValue` | `percent` \| `tokens` \| `remaining` \| `both` | `percent` | Context format |
-| `display.showUsage` | boolean | true | Show subscriber usage limits |
+| `display.showTokenBreakdown` | boolean | true | Token details from 85% context |
+| `display.autocompactBuffer` | `enabled` \| `disabled` | `enabled` | Count the autocompact buffer in the context percent |
+| `display.showAutocompactMarker` | boolean | false | Mark the autocompact point on the context bar |
+| `display.showCacheGlyph` | boolean | false | Prompt-cache glyph and cache-expiry warning |
+| `display.showCompactEta` | boolean | false | `compact in ~Xm` estimate (expanded only) |
+
+**Usage limits**
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `display.showUsage` | boolean | true | Subscriber usage limits |
 | `display.usageBarEnabled` | boolean | true | Usage as visual bar |
-| `display.usageThreshold` | 0-100 | 0 | Show 5-hour usage in full when >= threshold |
-| `display.sevenDayThreshold` | 0-100 | 80 | Show 7-day usage when >= threshold |
-| `display.showTokenBreakdown` | boolean | true | Token details at high context (85%+) |
-| `display.showCost` | boolean | true | Show session cost (inline on project line; estimate includes cache-write tokens) |
+| `display.usageThreshold` | 0-100 | 0 | Below it, the 5-hour window shrinks to `5h 33%`; the compact layout hides usage instead |
+| `display.sevenDayThreshold` | 0-100 | 80 | Show the 7-day window from this percent |
+| `display.showUsageForecast` | boolean | true | `limit in ~Xm` when the 5-hour quota is projected to run out before it resets (expanded only) |
+
+**Session**
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `display.showCost` | boolean | true | Session cost: the one Claude Code reports, or an estimate from tokens (`~$` = approximate model rate) |
+| `display.showDuration` | boolean | false | Session duration |
+| `display.showSessionName` | boolean | false | Session name (expanded only) |
+| `display.showLinesChanged` | boolean | false | Lines added/removed this session (expanded only) |
+| `display.showSparkline` | boolean | false | Token burn-rate sparkline (expanded only) |
+| `display.showBurnHeat` | boolean | false | Color the token count by burn rate |
+| `display.showSessionTokens` | boolean | false | Session token totals (compact only) |
+
+**Activity and environment**
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
 | `display.showTools` | boolean | true | Tools activity line |
 | `display.showAgents` | boolean | true | Agents activity line |
 | `display.showTodos` | boolean | true | Todos progress line |
-| `display.showMemoryUsage` | boolean | false | System RAM usage (expanded only) |
 | `display.showConfigCounts` | boolean | true | CLAUDE.md, rules, MCPs, hooks counts |
-| `display.showDuration` | boolean | false | Session duration |
-| `display.showSessionName` | boolean | false | Session name on the session line |
-| `display.showLinesChanged` | boolean | false | Lines added/removed this session |
-| `display.showPr` | boolean | false | Open PR / MR badge next to the branch |
-| `display.contextBarFrom` | number | 0 | Context percent from which the bar is drawn |
-| `display.modelFormat` | `full` \| `compact` \| `short` | `full` | Model name format |
-| `colors.*` | color value | see defaults | Named, 256-index, or `#rrggbb` |
+| `display.environmentThreshold` | 0-100 | 0 | Hide those counts while their total is below this |
+| `display.showOutputStyle` | boolean | false | Active output style (expanded only) |
+| `display.showMemoryUsage` | boolean | false | System RAM usage (expanded only) |
+
+**Pet**
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `pet.enabled` | boolean | false | Animated pixel-art pet beside the HUD |
+| `pet.style` | `cat` \| `claude` | `cat` | Cat or Clawd |
+| `pet.position` | `left` \| `right` | `right` | Side of the HUD the pet anchors to |
+| `pet.minWidth` | number | 80 | Hide the pet below this terminal width |
+| `pet.rightMargin` | number | 8 | Columns kept free at the right edge |
+| `pet.roamWidth` | number | 26 | Width of the pet strip (sprite + patrol room), 13 or more |
+| `pet.debug` | boolean | false | Append a width-diagnostic line |
+
+**Colors**
+
+`colors.<key>` accepts a name, a 256-color number (`0-255`) or a hex value (`#rrggbb`).
 
 **Default element order:** `["project","context","usage","session","memory","environment","tools","agents","todos"]`
 
-**Color keys:** `model`, `project`, `git`, `gitBranch`, `context`, `usage`, `warning`, `usageWarning`, `critical`, `label`, `tools`, `custom`
+**Color keys:** `model`, `project`, `git`, `gitBranch`, `context`, `usage`, `warning`, `usageWarning`, `critical`, `label`, `tools`, `custom`, `burnLow`, `burnHigh`
 
-**Supported color names:** `dim`, `red`, `green`, `yellow`, `magenta`, `cyan`, `brightBlue`, `brightMagenta` — or a 256-color number (`0-255`) or hex (`#rrggbb`).
+**Supported color names:** `dim`, `red`, `green`, `yellow`, `magenta`, `cyan`, `brightBlue`, `brightMagenta`.
 
-### Example config (this fork's defaults)
+### Example config
+
+Every key is optional; anything left out keeps its default.
 
 ```json
 {
-  "lineLayout": "expanded",
-  "terminalWidth": 200,
-  "pathLevels": 2,
-  "elementOrder": ["project", "context", "usage", "tools", "agents", "todos", "environment"],
-  "colors": {
-    "model": "#f4a7b9",
-    "project": "#f9c4d4",
-    "git": "#e8a0b4",
-    "gitBranch": "#d98aa0",
-    "context": "#f4a7b9",
-    "usage": "#c9a0c0",
-    "warning": "#f5c87a",
-    "usageWarning": "#e8a0b4",
-    "critical": "#f07090",
-    "label": "dim",
-    "tools": "#a8d4f5"
-  }
+  "pathLevels": 1,
+  "gitStatus": { "compact": true },
+  "display": {
+    "showDuration": true,
+    "showSessionName": true,
+    "showPr": true,
+    "sevenDayThreshold": 0
+  },
+  "colors": { "model": "#f4a7b9", "label": "dim" }
 }
 ```
+
+### Subagent rows (optional)
+
+claude-hud can also render the rows of Claude Code's agent panel. See
+"Subagent rows" in [commands/setup.md](commands/setup.md).
 
 ---
 
@@ -184,7 +257,7 @@ Claude Code → stdin JSON → claude-hud → stdout → displayed in your termi
 
 - Native token data from Claude Code (not estimated)
 - Parses transcript for tool/agent/todo activity
-- Updates every ~300ms
+- Re-runs on session events, plus every 15 s through `statusLine.refreshInterval`
 
 ---
 
@@ -200,8 +273,12 @@ Claude Code → stdin JSON → claude-hud → stdout → displayed in your termi
 ```bash
 git clone https://github.com/501ego/claude-hud
 cd claude-hud
-npm ci && npm run build
+npm ci && npm test
 ```
+
+`dist/` is committed because the plugin runs it without a build step: rebuild and
+commit it with every source change. Architecture and conventions are in
+[CLAUDE.md](CLAUDE.md), the testing approach in [TESTING.md](TESTING.md).
 
 Test with sample stdin:
 ```bash

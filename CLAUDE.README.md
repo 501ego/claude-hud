@@ -108,8 +108,8 @@ Technical documentation for agents who need to understand, modify, or debug Clau
 
 <architecture>
   <overview>
-    Claude HUD is a statusline plugin invoked by Claude Code every ~300ms.
-    It reads official statusline data from stdin plus local transcript/config data, renders up to 4 lines, and outputs to stdout.
+    Claude HUD is a statusline plugin invoked by Claude Code on session events and on a refresh timer.
+    It reads official statusline data from stdin plus local transcript/config data, renders one line per element with data, and outputs to stdout.
   </overview>
 
   <data_flow>
@@ -131,6 +131,7 @@ Technical documentation for agents who need to understand, modify, or debug Clau
       <field path="rate_limits.seven_day.used_percentage">Subscriber 7-day rate limit usage when provided</field>
       <field path="rate_limits.seven_day.resets_at">7-day rate limit reset timestamp when provided</field>
       <field path="transcript_path">Path to session transcript JSONL file</field>
+      <field path="cost.total_cost_usd">Session cost reported by Claude Code</field>
       <field path="cwd">Current working directory</field>
     </stdin_json>
 
@@ -151,79 +152,23 @@ Technical documentation for agents who need to understand, modify, or debug Clau
 </architecture>
 
 <file_structure>
-  <directory name="src">
-    <file name="index.ts" purpose="Entry point, orchestrates data flow">
-      Reads stdin, parses transcript, counts configs, calls render.
-      Exports main() for testing with dependency injection.
-    </file>
-    <file name="stdin.ts" purpose="Parse JSON from stdin">
-      Reads and validates Claude Code's JSON input.
-      Returns StdinData with model, context, transcript_path.
-    </file>
-    <file name="transcript.ts" purpose="Parse transcript JSONL">
-      Parses the session transcript file line by line.
-      Extracts tools, agents, todos, and session start time.
-      Matches tool_use to tool_result by ID to calculate status.
-    </file>
-    <file name="config-reader.ts" purpose="Count configuration items">
-      Counts CLAUDE.md files, rules, MCP servers, and hooks.
-      Searches cwd, ~/.claude/, and project .claude/ directories.
-    </file>
-    <file name="config.ts" purpose="Load and validate user configuration">
-      Reads config.json from ~/.claude/plugins/claude-hud/.
-      Validates and merges user settings with defaults.
-      Exports HudConfig interface and loadConfig function.
-    </file>
-    <file name="git.ts" purpose="Git repository status">
-      Gets branch name, dirty state, and ahead/behind counts.
-      Uses execFile with array args for safe command execution.
-    </file>
-    <file name="types.ts" purpose="TypeScript interfaces">
-      StdinData, ToolEntry, AgentEntry, TodoItem, TranscriptData, RenderContext.
-    </file>
-  </directory>
-
-  <directory name="src/render">
-    <file name="index.ts" purpose="Main render coordinator">
-      Calls each line renderer and outputs to stdout.
-      Conditionally shows lines based on data presence.
-    </file>
-    <file name="session-line.ts" purpose="Line 1: Session info">
-      Renders: [Model] █████░░░░░ 45% | project git:(branch) | 2 CLAUDE.md | 5h: 25% | ⏱️ 5m
-      Context bar colors: green (&lt;70%), yellow (70-85%), red (&gt;85%).
-    </file>
-    <file name="tools-line.ts" purpose="Line 2: Tool activity">
-      Renders: ◐ Edit: auth.ts | ✓ Read ×3 | ✓ Grep ×2
-      Shows running tools with spinner, completed tools aggregated.
-    </file>
-    <file name="agents-line.ts" purpose="Line 3: Agent status">
-      Renders: ◐ explore [haiku]: Finding auth code (2m 15s)
-      Shows agent type, model, description, elapsed time.
-    </file>
-    <file name="todos-line.ts" purpose="Line 4: Todo progress">
-      Renders: ▸ Fix authentication bug (2/5)
-      Shows current in_progress task and completion count.
-    </file>
-    <file name="colors.ts" purpose="ANSI color helpers">
-      Functions: green(), yellow(), red(), dim(), bold(), reset().
-      Used for colorizing output based on status/thresholds.
-    </file>
-  </directory>
+  The annotated source tree is in CLAUDE.md ("File Structure"). Entry points:
+  <file name="src/index.ts">Statusline: reads stdin, parses the transcript, counts configs, calls render. main() takes injected dependencies for tests.</file>
+  <file name="src/subagent-line.ts">Rows of the agent panel (launcher flag --subagents).</file>
+  <file name="src/render/index.ts">Expanded layout; one renderer per element in src/render/lines/ and the *-line.ts files.</file>
+  <file name="src/render/session-line.ts">Compact layout.</file>
+  <file name="src/config.ts">HudConfig, DEFAULT_CONFIG and validation of the user's config.json.</file>
+  <file name="scripts/claude-hud-launcher.mjs">Copied to ~/.claude/scripts by setup; loads the installed version.</file>
 </file_structure>
 
-<output_format>
-  <line number="1" name="session" always_shown="true">
-    [Model] █████░░░░░ 45% | project git:(branch) | 2 CLAUDE.md | 5h: 25% | ⏱️ 5m
-  </line>
-  <line number="2" name="tools" shown_if="any tools used">
-    ◐ Edit: auth.ts | ✓ Read ×3 | ✓ Grep ×2
-  </line>
-  <line number="3" name="agents" shown_if="agents active">
-    ◐ explore [haiku]: Finding auth code (2m 15s)
-  </line>
-  <line number="4" name="todos" shown_if="todos exist">
-    ▸ Fix authentication bug (2/5)
-  </line>
+<output_format layout="expanded">
+  <line name="project + context">my-project git:(main*) │ [Opus 5.6] │ Context ██████░░░░ 60%</line>
+  <line name="usage" shown_if="rate limits on stdin">[5h] ⣿⣿⡇⠄⠄⠄⠄⠄ 33% ↺ 1h58m</line>
+  <line name="session" shown_if="cost or another session field is known">Session $0.42 · $2/h</line>
+  <line name="environment" shown_if="counts above zero">2 CLAUDE.md │ 4 rules</line>
+  <line name="tools" shown_if="tool activity">◐ Edit 21s: src/auth.ts</line>
+  <line name="agents" shown_if="agent activity">◐ explore [haiku]: Finding auth code (21s)</line>
+  <line name="todos" shown_if="todos exist">▸ Fix authentication bug ██░░░ 1/3</line>
 </output_format>
 
 <context_thresholds>
@@ -245,7 +190,7 @@ Technical documentation for agents who need to understand, modify, or debug Clau
   <note>The plugin.json contains metadata only. statusLine is NOT a valid plugin.json field.</note>
 
   <statusline_config>
-    The /claude-hud:setup command adds statusLine to ~/.claude/settings.json with an auto-updating command that finds the latest installed version.
+    The /claude-hud:setup command copies the launcher to ~/.claude/scripts and adds statusLine to ~/.claude/settings.json. The launcher runs the installed version.
     Updates are automatic - no need to re-run setup after updating the plugin.
   </statusline_config>
 </plugin_configuration>
@@ -260,7 +205,7 @@ Technical documentation for agents who need to understand, modify, or debug Clau
 
   <test_commands>
     npm test                    # Run all tests
-    npm run build               # Compile TypeScript to dist/
+    npm run build               # Compile TypeScript to dist/ and bundle to dist/bundle/
   </test_commands>
 
   <manual_testing>
@@ -278,12 +223,12 @@ Technical documentation for agents who need to understand, modify, or debug Clau
     <step>Add new interface fields in types.ts</step>
     <step>Create new render file in src/render/ or modify existing</step>
     <step>Update src/render/index.ts to include new line</step>
-    <step>Run npm run build and test</step>
+    <step>New option: add it to src/config.ts and to the README options table (tests/docs.test.js checks both)</step>
+    <step>Run npm test and commit dist/ with the source</step>
   </extending>
 
   <modifying_thresholds>
-    Edit src/render/session-line.ts to change context threshold values.
-    Look for the percentage checks that determine color coding.
+    Edit getContextColor and getQuotaColor in src/render/colors.ts.
   </modifying_thresholds>
 
   <adding_new_line>
@@ -326,46 +271,7 @@ Technical documentation for agents who need to understand, modify, or debug Clau
 </troubleshooting>
 
 <key_interfaces>
-  <interface name="StdinData">
-    transcript_path?: string
-    cwd?: string
-    model?: { id?: string, display_name?: string }
-    context_window?: { used_percentage?: number, context_window_size?: number, current_usage?: { input_tokens?: number } }
-  </interface>
-
-  <interface name="ToolEntry">
-    id: string
-    name: string
-    target?: string
-    status: 'running' | 'completed' | 'error'
-    startTime: Date
-    endTime?: Date
-  </interface>
-
-  <interface name="AgentEntry">
-    id: string
-    type: string
-    model?: string
-    description?: string
-    status: 'running' | 'completed'
-    startTime: Date
-    endTime?: Date
-  </interface>
-
-  <interface name="TodoItem">
-    content: string
-    status: 'pending' | 'in_progress' | 'completed'
-  </interface>
-
-  <interface name="RenderContext">
-    stdin: StdinData
-    transcript: TranscriptData
-    claudeMdCount: number
-    rulesCount: number
-    mcpCount: number
-    hooksCount: number
-    sessionDuration: string
-  </interface>
+  StdinData, ToolEntry, AgentEntry, TodoItem, TranscriptData and RenderContext are defined in src/types.ts; HudConfig in src/config.ts.
 </key_interfaces>
 
 <task_instructions>

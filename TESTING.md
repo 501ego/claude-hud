@@ -20,9 +20,12 @@ This project is small, runs in a terminal, and is mostly deterministic. The test
 - Validate that the rendered output contains expected markers (model, percent, tool names).
 - Keep assertions resilient to minor formatting changes (avoid strict full-line matching).
 
-3) Golden-output tests (near-term)
+3) Golden-output tests
 - For known fixtures, compare the full output snapshot to catch subtle UI regressions.
 - Update snapshots only when intentional output changes are made.
+
+4) Documentation checks
+- `tests/docs.test.js` compares the README options table with `DEFAULT_CONFIG` and the version across manifests.
 
 ## What to Test First
 
@@ -42,7 +45,7 @@ This project is small, runs in a terminal, and is mostly deterministic. The test
 npm test
 ```
 
-This runs `npm run build` and then executes Node's built-in test runner.
+This runs `npm run build` and then executes Node's built-in test runner. `tests/isolate-home.mjs` gives every test process a throwaway home, so the suite never touches your real `~/.claude`.
 
 To generate coverage:
 

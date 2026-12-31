@@ -143,7 +143,7 @@ This is a [Claude Code platform limitation](https://github.com/anthropics/claude
    ```
    If it doesn't exist, re-detect or ask user to verify their installation.
 
-4. Install the launcher. It lives outside the versioned plugin directory and resolves the newest installed version at every render, so plugin updates never break the statusline and no shell pipeline runs per render:
+4. Install the launcher. It lives outside the versioned plugin directory and resolves the installed version at every render, so plugin updates never break the statusline and no shell pipeline runs per render:
    ```bash
    mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/scripts"
    cp "{PLUGIN_DIR}/scripts/claude-hud-launcher.mjs" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/scripts/claude-hud-launcher.mjs"
@@ -188,7 +188,7 @@ Use the macOS/Linux bash command format above, but on Windows prefer `node` firs
    - Otherwise ask the user to install either Node.js LTS or Bun, then restart PowerShell and re-run `/claude-hud:setup`.
    - On Windows, prefer Node.js when both are available because Bun is currently unstable for repeated statusLine execution.
 
-3. Install the launcher (resolves the newest installed version at every render — plugin updates never break the statusline, and no PowerShell process spawns per render):
+3. Install the launcher (resolves the installed version at every render — plugin updates never break the statusline, and no PowerShell process spawns per render):
    ```powershell
    $claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
    New-Item -ItemType Directory -Force (Join-Path $claudeDir "scripts") | Out-Null
@@ -224,7 +224,7 @@ else
 fi
 ```
 
-`$PYTHON_BIN` is used in Steps 3 and 5 wherever Python is invoked.
+`$PYTHON_BIN` is used in Steps 3 and 4.5 wherever Python is invoked.
 
 ## Step 2: Test Command
 
@@ -250,7 +250,7 @@ Use this pattern to merge and write:
 ```bash
 $PYTHON_BIN << 'PYEOF'
 import json, os
-path = os.path.expandvars('${CLAUDE_CONFIG_DIR:-' + os.path.expanduser('~') + '/.claude}') + '/settings.json'
+path = os.path.join(os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude'), 'settings.json')
 try:
     with open(path) as f:
         data = json.load(f)
@@ -277,36 +277,33 @@ After successfully writing the config, tell the user:
 - If the user just installed Node.js or Bun, they should restart their shell first so `bun` or `node` is available in `PATH`.
 - After `statusLine` is written successfully, they should fully quit Claude Code and launch a fresh session before judging whether the HUD setup worked.
 
-**Note**: The generated command dynamically finds and runs the latest installed plugin version. Updates are automatic - no need to re-run setup after plugin updates. If the HUD suddenly stops working, re-run `/claude-hud:setup` to verify the plugin is still installed.
+**Note**: The launcher runs the plugin version Claude Code has installed. Updates are automatic - no need to re-run setup after plugin updates. If the HUD suddenly stops working, re-run `/claude-hud:setup` to verify the plugin is still installed.
 
 ## Step 4: Optional Features
 
-After the statusLine is applied, ask the user if they'd like to enable additional HUD features beyond the default 2-line display.
+After the statusLine is applied, ask the user if they'd like to change what the HUD shows. Tools, agents, todos, cost and environment counts are already on by default.
 
 Use AskUserQuestion:
 - header: "Extras"
-- question: "Enable any optional HUD features? (all hidden by default)"
+- question: "Change what the HUD shows? Activity, cost and usage are already on."
 - multiSelect: true
 - options:
-  - "Tools activity" — Shows running/completed tools (◐ Edit: file.ts | ✓ Read ×3)
-  - "Agents & Todos" — Shows subagent status and todo progress
-  - "Session cost" — Shows estimated session cost ($0.42)
-  - "Session info" — Shows session duration and config counts (CLAUDE.md, rules, MCPs)
-  - "Session name" — Shows session slug or custom title from /rename
-  - "Custom line" — Display a custom phrase in the HUD
+  - "Session details" — Session name, duration and lines changed
+  - "Pull request badge" — Open PR / MR and its review state next to the branch
+  - "Gauges" — Effort level, prompt-cache state, autocompact marker and burn-rate sparkline
+  - "Fewer lines" — Hide the tools, agents, todos and environment lines
 
 **If user selects any options**, write `plugins/claude-hud/config.json` inside the Claude config directory (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}` on bash, `$env:CLAUDE_CONFIG_DIR` or `Join-Path $HOME ".claude"` on PowerShell). Create directories if needed:
 
 | Selection | Config keys |
 |-----------|------------|
-| Tools activity | `display.showTools: true` |
-| Agents & Todos | `display.showAgents: true, display.showTodos: true` |
-| Session cost | `display.showCost: true` |
-| Session info | `display.showDuration: true, display.showConfigCounts: true` |
-| Session name | `display.showSessionName: true` |
-| Custom line | `display.customLine: "<user's text>"` — ask user for the text (max 80 chars) |
+| Session details | `display.showSessionName: true, display.showDuration: true, display.showLinesChanged: true` |
+| Pull request badge | `display.showPr: true` |
+| Gauges | `display.showEffort: true, display.showCacheGlyph: true, display.showAutocompactMarker: true, display.showSparkline: true` |
+| Fewer lines | `display.showTools: false, display.showAgents: false, display.showTodos: false, display.showConfigCounts: false` |
+| Other (free text to display) | `display.customLine: "<user's text>"` (max 80 chars) |
 
-Merge with existing config if the file already exists. Only write keys the user selected — don't write `false` for unselected items (defaults handle that).
+Merge with existing config if the file already exists. Only write keys the user selected (defaults handle the rest).
 
 **If user selects nothing** (or picks "Other" and says skip/none), do not create a config file. The defaults are fine.
 
@@ -415,119 +412,9 @@ Use AskUserQuestion:
 
 Configure claude-hud by editing `~/.claude/plugins/claude-hud/config.json` (under `$CLAUDE_CONFIG_DIR` when that is set).
 
-### Fields
-
-#### `lineLayout`
-
-**Type:** `'compact' | 'expanded'`
-**Default:** `'expanded'`
-
-Controls the overall layout mode.
-
-- `expanded` — multi-line layout with separate lines for context, usage, tools, agents, and todos.
-- `compact` — single dense line: `[Model] project git:(branch) │ ctx% │ $cost │ duration`
-
-#### `display.showDuration`
-
-**Type:** `boolean`
-**Default:** `false`
-
-When `true`, appends the session duration (e.g. `2h 14m`) to the status line.
-
-#### `display.showTools`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, hides it. When `true`, renders a tools activity line showing running and recently completed tools.
-
-#### `display.showAgents`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, hides it. When `true`, renders an agents line showing active subagent tasks.
-
-#### `display.showTodos`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, hides it. When `true`, renders a todos line showing the current in-progress todo item.
-
-#### `display.showConfigCounts`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, hides it. When `true`, displays counts of CLAUDE.md files, rules, MCPs, and hooks in the environment.
-
-#### `display.showCost`
-
-**Type:** `boolean`
-**Default:** `true`
-
-Shows the session cost. Claude Code's own `cost.total_cost_usd` is used when it is on stdin; otherwise the HUD estimates it from transcript tokens and its pricing table, prefixed `~$` when the model could only be matched by family name.
-
-#### `display.showSessionName`
-
-**Type:** `boolean`
-**Default:** `false`
-
-When `true`, prefixes the Session line with the session name (`/rename`, `--name`, or the AI-generated title).
-
-#### `display.showLinesChanged`
-
-**Type:** `boolean`
-**Default:** `false`
-
-When `true`, appends `+added -removed` lines changed this session to the Session line.
-
-#### `display.showPr`
-
-**Type:** `boolean`
-**Default:** `false`
-
-When `true`, shows the open pull request (`#123`) or GitLab merge request (`!123`) next to the git branch, linked and marked with its review state.
-
-#### Spend limit
+The full option list, with types and defaults, is the "Options" section of the plugin's `README.md` (`{PLUGIN_DIR}/README.md`). Read it before answering questions about a setting or writing one.
 
 Behind a Claude apps gateway with a spend limit, the usage line adds a `[$]` segment (percent, and `$used/$limit` once Claude Code v2.1.284+ sends the amounts). No setting needed.
-
-#### `display.showUsage`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, hides the rate limit usage bars.
-
-#### `display.showContextBar`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, hides the context usage bar.
-
-#### `display.showModel`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, hides the model name badge.
-
-#### `display.showProject`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, hides the project path.
-
-#### `display.showTokenBreakdown`
-
-**Type:** `boolean`
-**Default:** `true`
-
-When `false`, suppresses the token breakdown shown at high context usage (>85%).
 
 ### Example
 
@@ -546,42 +433,6 @@ When `false`, suppresses the token breakdown shown at high context usage (>85%).
 ```
 
 Place this file at `~/.claude/plugins/claude-hud/config.json`. Changes take effect on the next statusline refresh.
-
-### Layout reference
-
-| Value | Description |
-|-------|-------------|
-| `expanded` | Multi-line; each element on its own line |
-| `compact` | Single line with `│` separators |
-
-### All configurable display fields
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `lineLayout` | `'compact' \| 'expanded'` | `'expanded'` | Layout mode |
-| `display.showDuration` | `boolean` | `false` | Session duration |
-| `display.showTools` | `boolean` | `true` | Tools activity line |
-| `display.showAgents` | `boolean` | `true` | Agents status line |
-| `display.showTodos` | `boolean` | `true` | Todo progress line |
-| `display.showConfigCounts` | `boolean` | `true` | Environment counts line |
-| `display.showCost` | `boolean` | `true` | Session cost segment |
-| `display.showSessionName` | `boolean` | `false` | Session name on the Session line |
-| `display.showLinesChanged` | `boolean` | `false` | Lines added/removed this session |
-| `display.showPr` | `boolean` | `false` | Open PR / MR badge next to the branch |
-| `display.contextBarFrom` | `number` | `0` | Context percent from which the bar is drawn; below it only the number shows |
-| `gitStatus.compact` | `boolean` | `false` | Show the branch as `main*` instead of `git:(main*)` |
-| `display.showUsage` | `boolean` | `true` | Rate limit usage bars |
-| `display.showContextBar` | `boolean` | `true` | Context usage bar |
-| `display.showModel` | `boolean` | `true` | Model name badge |
-| `display.showProject` | `boolean` | `true` | Project path |
-| `display.showTokenBreakdown` | `boolean` | `true` | Token breakdown at high context |
-| `pet.enabled` | `boolean` | `false` | Animated pixel-art pet beside the HUD |
-| `pet.style` | `'cat' \| 'claude'` | `'cat'` | Pet appearance (cat or Clawd, the CLI mascot) |
-| `pet.position` | `'left' \| 'right'` | `'right'` | Which side of the HUD the pet anchors to |
-| `pet.minWidth` | `number` | `80` | Hide the pet below this terminal width |
-| `pet.rightMargin` | `number` | `8` | Columns kept free at the right edge |
-| `pet.roamWidth` | `number` | `26` | Strip width (sprite + patrol room) |
-| `pet.debug` | `boolean` | `false` | Append a width-diagnostic line |
 
 ## Subagent rows (optional)
 
